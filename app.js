@@ -167,6 +167,7 @@ function parse(str, base = "k") {
     if (c === "^" || c === "_") {
       const flag = c === "^" ? "sup" : "sub"; let body;
       if (str[i + 1] === "(") { const j = matchParen(str, i + 1); body = str.slice(i + 2, j); i = j + 1; }
+      else if (/\d/.test(str[i + 1] || "")) { const m = /^\d+/.exec(str.slice(i + 1)); body = m[0]; i += 1 + m[0].length; }  // A_36, 2^10: 숫자는 이어진 만큼 모두
       else { body = str[i + 1] || ""; i += 2; }
       out.push(...parse(body, color()).map(t => ({ ...t, [flag]: true }))); continue;
     }
@@ -308,7 +309,7 @@ function renderGraph(spec, seed) {
     const oy = sy(0);
     stroke(shaky(sx(x0), oy, sx(x1) + 4, oy), "k", 380);
     stroke(`M${sx(x1) - 3} ${oy - 4}L${sx(x1) + 4} ${oy}L${sx(x1) - 3} ${oy + 4}`, "k", 110);
-    label("x", sx(x1) - 2, oy + 15);
+    label(spec.xname || "x", sx(x1) - 2, oy + 15);
   } else if (spec.axes !== false) {
     const ox = sx(Math.min(Math.max(0, x0), x1)), oy = sy(Math.min(Math.max(0, y0), y1));
     stroke(shaky(sx(x0), oy, sx(x1) + 4, oy), "k", 380);
@@ -316,7 +317,7 @@ function renderGraph(spec, seed) {
     stroke(shaky(ox, sy(y0), ox, sy(y1) - 4), "k", 380);
     stroke(`M${ox - 4} ${sy(y1) + 3}L${ox} ${sy(y1) - 4}L${ox + 4} ${sy(y1) + 3}`, "k", 110);
     if (x0 <= 0 && y0 <= 0) label("O", ox - 12, oy + 14);
-    label("x", sx(x1) - 2, oy + 15); label("y", ox + 6, sy(y1) + 6);
+    label(spec.xname || "x", sx(x1) - 2, oy + 15); label(spec.yname || "y", ox + 6, sy(y1) + 6);
   }
   const inView = y => y >= y0 - (y1 - y0) * 0.02 && y <= y1 + (y1 - y0) * 0.02;
   for (const it of spec.items || []) {
