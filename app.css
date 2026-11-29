@@ -111,6 +111,7 @@ svg.graph{width:100%;height:auto;display:block}
 .graph .lab path{stroke-width:1.05}
 .graph .grid line{stroke:var(--grid);stroke-width:1}
 .graph circle.pt{fill:currentColor;stroke:none}
+.graph circle.pt.open{fill:var(--paper);stroke:currentColor;stroke-width:1.8}
 .hint-tap{font-size:12px;color:var(--muted)}
 .extra{display:flex;flex-direction:column;gap:12px}
 .extra:empty{display:none}
@@ -195,6 +196,21 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,a:focus-visible,
   .seg button{font-size:13px}
   .statement{font-size:15.5px}
 }
+/* 잘 모르겠어요 → 줄 고르기 */
+.pick-list{display:flex;flex-direction:column;gap:6px}
+.pick-line{display:flex;gap:10px;align-items:baseline;text-align:left;font:inherit;font-size:15px;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--paper);color:var(--ink);cursor:pointer;min-width:0}
+.pick-line:hover{border-color:var(--accent)}
+.pick-line:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.pick-line .pl-n{font-size:12px;font-weight:700;color:var(--muted);flex:none}
+.pick-line .pl-t{font-family:var(--f-math);min-width:0;overflow-wrap:anywhere}
+.pick-line.seen .pl-n::after{content:" ✓";color:var(--green)}
+/* 문제 보기 버튼 + 팝업 (스크롤로 문제가 안 보일 때) */
+.peek-btn{position:fixed;z-index:30;top:calc(env(safe-area-inset-top,0px) + 10px);left:50%;transform:translateX(-50%);font:inherit;font-size:14px;font-weight:700;padding:9px 18px;border-radius:999px;border:1px solid var(--accent);background:var(--paper);color:var(--accent);box-shadow:0 4px 14px rgba(0,0,0,.18);cursor:pointer}
+.peek-btn.on{background:var(--accent);color:var(--accent-ink)}
+.peek-btn:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.peek-back{position:fixed;inset:0;z-index:28;background:rgba(10,14,22,.35)}
+.peek-pop{position:fixed;z-index:29;top:calc(env(safe-area-inset-top,0px) + 58px);left:max(12px,env(safe-area-inset-left,0px));right:max(12px,env(safe-area-inset-right,0px));margin:0 auto;max-width:760px;max-height:calc(100vh - 80px - env(safe-area-inset-top,0px));overflow:auto;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.3)}
+.peek-pop>.card{margin:0}
 .seg.modes{margin-bottom:10px}
 .seg.modes button{white-space:normal}
 /* 실험판 AI 답 */
