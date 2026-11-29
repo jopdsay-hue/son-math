@@ -1,0 +1,1050 @@
+/* 손풀이 수학 사이트 엔진 (AI 없음, 단독 정적 파일)
+   - index.html          : 문제 목록
+   - index.html#p151     : 151번 문제 (data/p151.js 하나만 받음)
+   - data/concepts.js    : 여러 문제가 같이 쓰는 개념·퀴즈 (한 번 받으면 브라우저가 보관)
+   제출한 풀이·질문은 지금은 이 기기에만 저장. 서버를 붙이면 submitSolution/saveQuestion 두 곳만 바꾸면 됨. */
+(() => {
+"use strict";
+const UNITS = ["명제", "절대부등식", "함수", "합성·역함수", "유리식·유리함수", "무리식·무리함수"];
+const app = document.getElementById("app");
+const RM = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const $ = (sel, root = document) => root.querySelector(sel);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const loaded = new Set();
+const loadOnce = src => loaded.has(src) ? Promise.resolve() : loadScript(src).then(() => loaded.add(src));
+const loadScript = src => new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error(src)); document.head.appendChild(s); });
+const store = {
+  get(k, d = null) { try { const v = localStorage.getItem("mhw-" + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem("mhw-" + k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+};
+// 실험판: server.py 로 열었을 때만 'AI 선생님께 바로 묻기'가 켜짐 (홈페이지에 올린 정적 사이트에서는 꺼짐)
+const AI = { on: false, sid: {} };
+const AIREADY = location.protocol.startsWith("http")
+  ? fetch("api/ping", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => (AI.on = !!(j && j.ok))).catch(() => false)
+  : Promise.resolve(false);
+const bytes = o => new TextEncoder().encode(typeof o === "string" ? o : JSON.stringify(o)).length;
+const fmt = b => b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`;
+const scrollTo = node => node.scrollIntoView({ behavior: RM ? "auto" : "smooth", block: "start" });
+function h(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const k in attrs) { if (k === "class") e.className = attrs[k]; else if (k === "html") e.innerHTML = attrs[k]; else if (k.startsWith("on")) e.addEventListener(k.slice(2), attrs[k]); else if (attrs[k] !== null && attrs[k] !== undefined) e.setAttribute(k, attrs[k]); }
+  for (const c of kids) if (c !== null && c !== undefined) e.append(c);
+  return e;
+}
+
+/* =========================== 활자 수식 (작은 LaTeX) =========================== */
+const SYM = { le: "≤", ge: "≥", ne: "≠", leq: "≤", geq: "≥", neq: "≠", lt: "<", gt: ">", to: "→", rightarrow: "→", Rightarrow: "⇒", Leftrightarrow: "⇔",
+  in: "∈", notin: "∉", subset: "⊂", subseteq: "⊆", supset: "⊃", sim: "∼", cap: "∩", cup: "∪", emptyset: "∅", times: "×", circ: "∘",
+  cdots: "⋯", ldots: "…", pm: "±", angle: "∠", pi: "π", div: "÷", cdot: "·", quad: " ", alpha: "α", beta: "β", theta: "θ", gamma: "γ", delta: "δ" };
+const PAD = new Set(["≤", "≥", "≠", "<", ">", "→", "⇒", "⇔", "∈", "∉", "⊂", "⊆", "⊃", "=", "×"]);
+function matchBrace(s, i) { let d = 0; for (let j = i; j < s.length; j++) { if (s[j] === "\\") { j++; continue; } if (s[j] === "{") d++; else if (s[j] === "}" && --d === 0) return j; } return s.length; }
+function splitTop(s, sep) {
+  const out = []; let d = 0, last = 0;
+  for (let j = 0; j < s.length; j++) {
+    if (s[j] === "\\" && s.slice(j, j + sep.length) !== sep) { j++; continue; }
+    if (s[j] === "{") d++; else if (s[j] === "}") d--;
+    else if (d === 0 && s.slice(j, j + sep.length) === sep) { out.push(s.slice(last, j)); last = j + sep.length; j += sep.length - 1; }
+  }
+  out.push(s.slice(last)); return out;
+}
+function mathHTML(s, rm = false) {
+  let i = 0, out = "", prev = "";
+  const raw = () => { while (s[i] === " ") i++; if (s[i] === "{") { const j = matchBrace(s, i); const r = s.slice(i + 1, j); i = j + 1; return r; } if (s[i] === "\\") { const m = /^\\[a-zA-Z]+/.exec(s.slice(i)); if (m) { i += m[0].length; return m[0]; } } return s[i++] || ""; };
+  const arg = () => mathHTML(raw(), rm);
+  const put = (html, ch) => { out += html; prev = ch; };
+  while (i < s.length) {
+    const c = s[i];
+    if (c === "\\") {
+      const m = /^\\([a-zA-Z]+)/.exec(s.slice(i));
+      if (!m) { const n = s[i + 1]; i += 2; if (n === "{" || n === "}") put(n, n); else if (n === "\\") put("<br>", ""); else if (n === "," || n === " " || n === ";") put(" ", " "); else if (n === "|") put("|", "|"); continue; }
+      i += m[0].length; const name = m[1];
+      if (name === "frac") { const a = arg(), b = arg(); put(`<span class="fr"><span class="nu">${a}</span><span class="de">${b}</span></span>`, "x"); }
+      else if (name === "sqrt") put(`<span class="sq">√<span class="sqb">${arg()}</span></span>`, "x");
+      else if (name === "overline") put(`<span class="ol">${arg()}</span>`, "x");
+      else if (name === "mathrm") put(`<span class="rm">${mathHTML(raw(), true)}</span>`, "x");
+      else if (name === "text") put(`<span class="tx">${esc(raw())}</span>`, "x");
+      else if (name === "box") put(`<span class="bx">${esc(raw())}</span>`, "x");
+      else if (name === "cases") {
+        const rows = splitTop(raw(), "\\\\").filter(r => r.trim());
+        const cells = rows.map(r => { const [a, b = ""] = splitTop(r, "&"); return `<span>${mathHTML(a.trim(), rm)}</span><span>${mathHTML(b.trim(), rm)}</span>`; }).join("");
+        put(`<span class="cases"><span class="brace">{</span><span class="rows">${cells}</span></span>`, "x");
+      }
+      else if (name === "left" || name === "right") { if (s[i] === ".") i++; }
+      else if (SYM[name]) { const v = SYM[name]; put(PAD.has(v) ? ` ${v} ` : (v === "∩" || v === "∪" || v === "∘") ? ` ${v} ` : v, v); }
+      else put(esc(name), name);
+      continue;
+    }
+    if (c === "{") { const j = matchBrace(s, i); put(mathHTML(s.slice(i + 1, j), rm), "x"); i = j + 1; continue; }
+    if (c === "^" || c === "_") { i++; const a = arg(); put(c === "^" ? `<sup>${a}</sup>` : `<sub>${a}</sub>`, "x"); continue; }
+    if (c === " ") { i++; continue; }
+    if (/[a-zA-Z]/.test(c)) { put(rm ? c : `<i>${c}</i>`, c); i++; continue; }
+    if (c === "<" || c === ">" || c === "=") { put(` ${esc(c)} `, c); i++; continue; }
+    if (c === "+" || c === "-") { const un = prev === "" || "(,=<>≤≥≠[{→:".includes(prev.trim().slice(-1) || "("); put(un ? (c === "-" ? "−" : "+") : ` ${c === "-" ? "−" : "+"} `, c); i++; continue; }
+    if (c === ",") { put(", ", ","); i++; continue; }
+    if (c === ":") { put(" : ", ":"); i++; continue; }
+    put(esc(c), c); i++;
+  }
+  return out;
+}
+function tex(s) {
+  if (!s) return "";
+  return String(s).split("$").map((part, k) => k % 2 ? `<span class="mx">${mathHTML(part)}</span>` : esc(part).replace(/\n/g, "<br>")).join("");
+}
+
+/* =========================== 손글씨 =========================== */
+const GLYPHS = {
+  "0": { w: 7.5, s: ["M4 1.2C1 1.2 .8 9.8 3.8 9.9C6.8 10 7 1.3 4 1.2"] },
+  "1": { w: 6.5, s: ["M2 2.8L4.2 1L4.2 10"] },
+  "2": { w: 7.6, s: ["M1.2 3.4C1.4 1.2 3.8 .6 5.2 1.4C6.8 2.4 6.2 4.6 4.6 6.2C3.4 7.4 1.8 8.8 .9 9.8C2.6 9.5 4.8 9.6 6.9 9.9"] },
+  "3": { w: 7.5, s: ["M1.2 2.2C2.8 .4 6.4 .9 6 3.2C5.7 4.8 4 5.2 2.9 5.3C5.4 5.2 7 6.6 6.4 8.4C5.7 10.4 2.2 10.5 .9 8.9"] },
+  "4": { w: 7.8, s: ["M4.9 1L.9 7.4L7.1 7.4", "M5.3 4.3L5.2 10"] },
+  "5": { w: 7.6, s: ["M6.4 1.2L2.1 1.3L1.7 5.1C3 4.1 6.5 4 6.6 7.2C6.6 10 2.6 10.6 .9 8.9"] },
+  "6": { w: 7.4, s: ["M5.9 1.3C3.1 1.1 1 4 1 7C1 9.4 2.8 10.1 4 10C6.4 9.9 6.8 6 4.3 5.8C2.8 5.7 1.5 6.4 1.1 7.4"] },
+  "7": { w: 7.4, s: ["M.9 1.4L6.9 1.2C4.9 4 3.6 7 3.1 10"] },
+  "8": { w: 7.6, s: ["M4 5.3C1.1 4.7 1.2 1.1 4 1.1C6.8 1.1 6.8 4.6 4 5.3C.6 6 .8 10 4 10C7.2 10 7.2 6 4 5.3"] },
+  "9": { w: 7.5, s: ["M6 3.4C5.6 1 1.3 .8 1.2 3.6C1.2 6 5.2 6 6 3.4C6.3 6.4 5.4 8.6 3.2 10"] },
+  "x": { w: 7.2, s: ["M1.1 5C2.5 4.3 3.5 5.5 3.8 7.2C4.1 8.8 5 10 6.3 9.5", "M6.1 4.7C4.5 5.7 2.6 8 .9 10"] },
+  "y": { w: 7.4, s: ["M1 4.6C1 7.2 1.8 8.6 3.4 8.6C5 8.6 6.2 6.8 6.4 4.6C6.4 8.4 6 11.4 4.4 12.4C3.2 13.1 1.8 12.6 1.4 11.8"] },
+  "a": { w: 7.2, s: ["M5.5 5.4C4.6 4 1 4.1 1 7.4C1 10.4 4.8 10.4 5.5 7.4", "M5.6 4.5C5.5 6.6 5.6 8.8 6.7 10"] },
+  "b": { w: 7, s: ["M1.5 1L1.5 10", "M1.6 6.2C2.8 4.3 6 4.4 6 7.3C6 10.3 2.9 10.4 1.6 9"] },
+  "c": { w: 6.4, s: ["M5.6 5.4C4.4 4 1 4.2 1 7.3C1 10.4 4.4 10.4 5.7 9"] },
+  "d": { w: 7.4, s: ["M5.5 5.6C4.6 4.1 1 4.2 1 7.3C1 10.4 4.6 10.3 5.5 8.6", "M5.7 1L5.7 10"] },
+  "k": { w: 6.8, s: ["M1.6 1L1.5 10", "M5.8 4.6L1.7 7.4L6 10"] },
+  "m": { w: 9.6, s: ["M1.2 4.6L1.2 10", "M1.3 6.2C2 4.2 4.6 4.2 4.8 6.6L4.8 10", "M4.9 6.4C5.6 4.2 8.4 4.2 8.4 6.8L8.4 10"] },
+  "n": { w: 7.2, s: ["M1.4 4.6L1.4 10", "M1.5 6.4C2.6 4.2 5.8 4.2 5.8 7L5.8 10"] },
+  "t": { w: 6, s: ["M3 1.8L3 9.2C3 10 4 10.2 5.2 9.6", "M1 4.8L5.4 4.6"] },
+  "f": { w: 6.2, s: ["M5.4 1.6C4.2 .6 2.6 1.2 2.6 3L2.6 10", "M.8 5L5 4.9"] },
+  "g": { w: 7.4, s: ["M5.5 5.4C4.6 4 1 4.1 1 7.2C1 10.2 4.8 10 5.5 7.6", "M5.6 4.6L5.6 11C5.6 13 2.6 13.2 1.4 12"] },
+  "p": { w: 7, s: ["M1.5 4.6L1.4 12.6", "M1.6 5.6C2.9 4 6 4.3 6 7.1C6 10 2.9 10.3 1.6 8.9"] },
+  "q": { w: 7.6, s: ["M5.5 5.6C4.6 4 1 4.2 1 7.2C1 10.3 4.6 10.1 5.5 8.6", "M5.6 4.6L5.6 12.6L6.9 12"] },
+  "O": { w: 9.5, s: ["M5 1.2C1.4 1.2 .8 9.9 4.8 10C8.8 10 9 1.3 5 1.2"] },
+  "+": { w: 8, s: ["M4 4.2L4 9.4", "M1.3 6.8L6.7 6.8"] },
+  "-": { w: 7.8, s: ["M1.3 6.9L6.6 6.8"] },
+  "=": { w: 8, s: ["M1.3 5.6L6.8 5.5", "M1.3 8L6.8 8"] },
+  ">": { w: 8, s: ["M1.5 4.6L6.6 7L1.5 9.4"] },
+  "<": { w: 8, s: ["M6.6 4.6L1.5 7L6.6 9.4"] },
+  "≤": { w: 8, s: ["M6.6 3.6L1.5 6L6.6 8.4", "M1.5 10L6.6 9.9"] },
+  "≥": { w: 8, s: ["M1.5 3.6L6.6 6L1.5 8.4", "M1.5 10L6.6 9.9"] },
+  "≠": { w: 8, s: ["M1.3 5.6L6.8 5.5", "M1.3 8L6.8 8", "M5.4 3.6L2.6 9.8"] },
+  "≈": { w: 8, s: ["M1.2 5.8C2.6 4.6 4 6.8 6.8 5.4", "M1.2 8.4C2.6 7.2 4 9.4 6.8 8"] },
+  "×": { w: 7, s: ["M2.2 5.8L5.2 8.8", "M5.2 5.8L2.2 8.8"] },
+  "(": { w: 4.6, s: ["M3.6 .6C.6 3.6 .6 9 3.6 12"] },
+  ")": { w: 4.6, s: ["M1 .6C4 3.6 4 9 1 12"] },
+  "|": { w: 3.4, s: ["M1.7 .6L1.7 12"] },
+  ",": { w: 3.6, s: ["M2 9.6C2.2 10.6 1.8 11.4 1 12"] },
+  ".": { w: 3.6, s: ["M1.8 9.6L1.9 9.8"] },
+  "→": { w: 9.6, s: ["M1 6.9L8.6 6.8", "M6 4.6L8.6 6.8L6 9.1"] },
+  "√": { w: 8.6, s: ["M.4 6.8L1.9 6.1L4 10.2L7.4 0"] }
+};
+const STRAIGHT = new Set(["√", "×", "|"]);
+const SVGNS = "http://www.w3.org/2000/svg";
+const HAND = 13.6;
+const mctx = document.createElement("canvas").getContext("2d");
+const measure = (ch, size) => { mctx.font = `${size}px "Gamja Flower", "Nanum Pen Script", cursive`; return mctx.measureText(ch).width; };
+function el(tag, attrs = {}, parent) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+function rng(str) {
+  let x = 1779033703 ^ str.length;
+  for (let i = 0; i < str.length; i++) { x = Math.imul(x ^ str.charCodeAt(i), 3432918353); x = (x << 13) | (x >>> 19); }
+  return () => { x = Math.imul(x ^ (x >>> 16), 2246822507); x = Math.imul(x ^ (x >>> 13), 3266489909); x ^= x >>> 16; return (x >>> 0) / 4294967296; };
+}
+function matchParen(s, i) { let d = 0; for (let j = i; j < s.length; j++) { if (s[j] === "(") d++; else if (s[j] === ")" && --d === 0) return j; } return s.length; }
+function findTop(s, sep) { let d = 0; for (let j = 0; j < s.length; j++) { if (s[j] === "{") d++; else if (s[j] === "}") d--; else if (d === 0 && s.startsWith(sep, j)) return j; } return -1; }
+// 줄 표기 → 토큰: {r:..} 색, {a//b} 분수, ^x ^(..) 위첨자, _x _(..) 아래첨자, √x √(..) 루트
+function parse(str, base = "k") {
+  const out = [], stack = [base]; let i = 0;
+  const color = () => stack[stack.length - 1];
+  while (i < str.length) {
+    const c = str[i];
+    if (c === "{") {
+      if (str[i + 2] === ":" && "rbgmk".includes(str[i + 1])) { stack.push(str[i + 1]); i += 3; continue; }
+      let d = 0, j = i; for (; j < str.length; j++) { if (str[j] === "{") d++; else if (str[j] === "}" && --d === 0) break; }
+      const inner = str.slice(i + 1, j), k = findTop(inner, "//");
+      if (k >= 0) out.push({ frac: [inner.slice(0, k), inner.slice(k + 2)], color: color() });
+      else out.push(...parse(inner, color()));
+      i = j + 1; continue;
+    }
+    if (c === "}" && stack.length > 1) { stack.pop(); i++; continue; }
+    if (c === "^" || c === "_") {
+      const flag = c === "^" ? "sup" : "sub"; let body;
+      if (str[i + 1] === "(") { const j = matchParen(str, i + 1); body = str.slice(i + 2, j); i = j + 1; }
+      else { body = str[i + 1] || ""; i += 2; }
+      out.push(...parse(body, color()).map(t => ({ ...t, [flag]: true }))); continue;
+    }
+    if (c === "√") {
+      let body, j = i + 1;
+      if (str[j] === "(") { const e = matchParen(str, j); body = str.slice(j + 1, e); i = e + 1; }
+      else { let e = j; while (e < str.length && /[0-9a-z]/.test(str[e])) e++; body = str.slice(j, e); i = e; }
+      const inner = parse(body, color());
+      out.push({ ch: "√", color: color() });
+      if (inner.length) inner[inner.length - 1].radEnd = true;
+      out.push(...inner); continue;
+    }
+    out.push({ ch: c, color: color() }); i++;
+  }
+  return out;
+}
+const plain = s => String(s).replace(/\{[a-z]:/g, "").replace(/\{([^{}]*)\/\/([^{}]*)\}/g, "($1)/($2)").replace(/[{}]/g, "").replace(/~/g, "  ");
+const jit = (d, r, amt) => d.replace(/-?\d*\.?\d+/g, n => (parseFloat(n) + (r() - 0.5) * amt).toFixed(2));
+function buildRun(parent, str, seed) {
+  const g = el("g", { filter: "url(#ink)" }, parent), r = rng(seed + str), items = [];
+  let x = 0, radX = null;
+  const slope = (r() - 0.5) * 0.016, ph = r() * 6.28;
+  const base = x => slope * x + Math.sin(x * 0.05 + ph) * 0.55;
+  for (const t of parse(str)) {
+    if (t.frac) {
+      const k = 0.7, barY = 6.7 + base(x);
+      const wrap = s => t.color === "k" ? s : `{${t.color}:${s}}`;
+      const gN = el("g", {}, g), gD = el("g", {}, g);
+      const rn = buildRun(gN, wrap(t.frac[0]), seed + "n"), rd = buildRun(gD, wrap(t.frac[1]), seed + "d");
+      const w = Math.max(rn.width, rd.width) * k, W = w + 1.6;
+      gN.setAttribute("transform", `translate(${(x + 0.8 + (w - rn.width * k) / 2).toFixed(2)} ${(barY - 0.9 - 10 * k).toFixed(2)}) scale(${k})`);
+      gD.setAttribute("transform", `translate(${(x + 0.8 + (w - rd.width * k) / 2).toFixed(2)} ${(barY + 1.2 - 1 * k).toFixed(2)}) scale(${k})`);
+      const bar = el("path", { d: `M${(x + 0.3).toFixed(2)} ${barY.toFixed(2)}L${(x + W - 0.3).toFixed(2)} ${(barY + 0.1).toFixed(2)}`, class: "c-" + t.color }, g);
+      items.push(...rn.items, { type: "path", node: bar, sp: 0.7 }, ...rd.items, { type: "gap", dur: 40 });
+      x += W + 0.6; continue;
+    }
+    if (t.ch === " ") { x += 3.1 + r() * 1.1; items.push({ type: "gap", dur: 40 + r() * 70 }); continue; }
+    if (t.ch === "~") { x += 11; continue; }
+    const small = t.sup || t.sub, k = small ? 0.62 : 1;
+    const G = GLYPHS[t.ch];
+    if (G) {
+      const straight = STRAIGHT.has(t.ch), isRad = t.ch === "√";
+      const by = base(x) + (t.sup ? -0.4 : t.sub ? 5.4 : 0);
+      const outer = el("g", { class: "c-" + t.color, transform: `translate(${x.toFixed(2)} ${by.toFixed(2)}) scale(${k})` }, g);
+      const s = isRad ? 1 : 0.9 + r() * 0.18, sk = straight ? 0 : -10 + r() * 7, rot = straight ? 0 : (r() - 0.5) * 6;
+      const dx = isRad ? 0 : (r() - 0.5) * 0.5, dy = isRad ? 0 : (r() - 0.5) * 0.9;
+      const shift = -10 * Math.tan(sk * Math.PI / 180);
+      const inner = el("g", { transform: `translate(${(dx + shift).toFixed(2)} ${dy.toFixed(2)}) rotate(${rot.toFixed(2)} ${G.w / 2} 10) skewX(${sk.toFixed(1)}) scale(${s.toFixed(3)})` }, outer);
+      const sw = (0.95 + r() * 0.35).toFixed(2);
+      for (const d of G.s) { const p = el("path", { d: isRad ? d : jit(d, r, 0.7) }, inner); p.style.strokeWidth = sw; items.push({ type: "path", node: p, sp: 0.75 + r() * 0.6 }); }
+      items.push({ type: "gap", dur: 15 + r() * 55 });
+      if (isRad) { radX = x + 7.4 * k; x += G.w * k; continue; }
+      x += G.w * k * (0.96 + r() * 0.08) + (r() - 0.4) * 0.5;
+    } else {
+      const size = small ? 9 : HAND, w = measure(t.ch, size);
+      const ty = (t.sup ? 5.6 : t.sub ? 12.6 : 10.2) + base(x) + (r() - 0.5) * 0.5;
+      const tx = el("text", { class: "c-" + t.color, x: x.toFixed(2), y: ty.toFixed(2), "font-size": size, transform: `rotate(${((r() - 0.5) * 5).toFixed(1)} ${(x + w / 2).toFixed(2)} 6)` }, g);
+      tx.textContent = t.ch;
+      items.push({ type: "text", node: tx, step: 70 + r() * 50 });
+      x += w + 0.3 + (r() - 0.5) * 0.5;
+    }
+    if (t.radEnd && radX !== null) {
+      const y0 = base(radX) + 0.05, y1 = base(x) + 0.05;
+      const p = el("path", { d: `M${radX.toFixed(2)} ${y0.toFixed(2)}L${(x + 0.3).toFixed(2)} ${y1.toFixed(2)}`, class: "c-" + t.color }, g);
+      items.push({ type: "path", node: p, sp: 0.8 }); radX = null;
+    }
+  }
+  return { g, width: x, items };
+}
+function renderLine(str, seed = "l") {
+  const tall = /\{[^{}]*\/\//.test(str);
+  const svg = el("svg", { class: "hw" + (tall ? " tall" : ""), role: "img", "aria-label": plain(str) });
+  const run = buildRun(svg, str, seed);
+  const w = Math.max(run.width + 2, 4), y0 = tall ? -3.6 : -2, hh = tall ? 19.6 : 15.5;
+  svg.setAttribute("viewBox", `-1 ${y0} ${w.toFixed(2)} ${hh}`);
+  svg.style.aspectRatio = `${w.toFixed(2)} / ${hh}`;
+  return { svg, items: run.items };
+}
+let ACTIVE = [];
+function play(items) {
+  let t = 0; const anims = [];
+  for (const it of items) {
+    if (it.type === "gap") { t += it.dur; continue; }
+    if (it.type === "path") {
+      const n = it.node, len = n.getTotalLength() || 1, dur = it.dur ?? (40 + len * 8) * (it.sp || 1);
+      n.style.strokeDasharray = `${len} ${len}`; n.style.strokeDashoffset = len;
+      anims.push(n.animate([{ strokeDashoffset: len }, { strokeDashoffset: 0 }], { duration: dur, delay: t, fill: "forwards", easing: "cubic-bezier(.4,.1,.3,1)" }));
+      t += dur + 18;
+    } else {
+      anims.push(it.node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: it.dur ?? 150, delay: t, fill: "backwards", easing: "ease-out" }));
+      t += it.step ?? 85;
+    }
+  }
+  ACTIVE.push(...anims);
+  if (RM) anims.forEach(a => a.finish());
+  return Promise.all(anims.map(a => a.finished.catch(() => {})));
+}
+function skipAll() { ACTIVE.forEach(a => { try { a.finish(); } catch (e) {} }); ACTIVE = []; }
+function writeLines(box, lines, seed) {
+  const items = [];
+  (lines || []).forEach((ln, j) => { const { svg, items: its } = renderLine(ln, seed + j); box.appendChild(svg); items.push(...its, { type: "gap", dur: 200 }); });
+  return items;
+}
+function linesBox(parent) { const d = h("div", { class: "lines", title: "누르면 바로 끝까지 보여요", onclick: skipAll }); parent.appendChild(d); return d; }
+
+/* =========================== 그래프 =========================== */
+function compile(f) {
+  const src = String(f).replace(/\^/g, "**").replace(/sqrt/g, "Math.sqrt").replace(/abs/g, "Math.abs");
+  try { return new Function("x", "return " + src); } catch (e) { return () => NaN; }
+}
+function renderGraph(spec, seed) {
+  const [x0, x1] = spec.view.x, [y0, y1] = spec.view.y;
+  const L = 18, R = 14, T = 14, B = 18;
+  let k = (340 - L - R) / (x1 - x0);
+  if ((y1 - y0) * k > 360) k = 360 / (y1 - y0);
+  const W = (x1 - x0) * k + L + R, H = (y1 - y0) * k + T + B;
+  const sx = x => L + (x - x0) * k, sy = y => T + (y1 - y) * k;
+  const svg = el("svg", { class: "hw graph", viewBox: `0 0 ${W.toFixed(1)} ${H.toFixed(1)}`, role: "img", "aria-label": spec.alt || "그래프" });
+  const r = rng(seed), items = [];
+  if (spec.grid !== false) {
+    const grid = el("g", { class: "grid" }, svg);
+    const stp = (x1 - x0) > 24 ? 2 : 1;
+    for (let x = Math.ceil(x0 / stp) * stp; x <= x1; x += stp) el("line", { x1: sx(x), x2: sx(x), y1: sy(y0), y2: sy(y1) }, grid);
+    for (let y = Math.ceil(y0 / stp) * stp; y <= y1; y += stp) el("line", { x1: sx(x0), x2: sx(x1), y1: sy(y), y2: sy(y) }, grid);
+  }
+  const toD = pts => "M" + pts.map(p => p[0].toFixed(1) + " " + p[1].toFixed(1)).join("L");
+  const shaky = (ax, ay, bx, by, amp = 0.25) => {
+    const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1, n = Math.max(2, Math.round(len / 9)), nx = -dy / len, ny = dx / len, ph = r() * 6.28, pts = [];
+    for (let i = 0; i <= n; i++) { const t = i / n, o = amp * Math.sin(t * Math.PI * 1.7 + ph) * Math.sin(t * Math.PI); pts.push([ax + dx * t + nx * o, ay + dy * t + ny * o]); }
+    return toD(pts);
+  };
+  const stroke = (d, color, dur) => items.push({ type: "path", node: el("path", { d, class: "c-" + color, filter: "url(#inkG)" }, svg), dur });
+  const label = (text, px, py, color = "k", s = 1.2) => {
+    const wrap = el("g", { class: "lab", transform: `translate(${px.toFixed(1)} ${(py - 10 * s).toFixed(1)}) scale(${s})` }, svg);
+    items.push(...buildRun(wrap, color === "k" ? text : `{${color}:${text}}`, seed + text).items);
+  };
+  if (spec.axes !== false) {
+    const ox = sx(Math.min(Math.max(0, x0), x1)), oy = sy(Math.min(Math.max(0, y0), y1));
+    stroke(shaky(sx(x0), oy, sx(x1) + 4, oy), "k", 380);
+    stroke(`M${sx(x1) - 3} ${oy - 4}L${sx(x1) + 4} ${oy}L${sx(x1) - 3} ${oy + 4}`, "k", 110);
+    stroke(shaky(ox, sy(y0), ox, sy(y1) - 4), "k", 380);
+    stroke(`M${ox - 4} ${sy(y1) + 3}L${ox} ${sy(y1) - 4}L${ox + 4} ${sy(y1) + 3}`, "k", 110);
+    if (x0 <= 0 && y0 <= 0) label("O", ox - 12, oy + 14);
+    label("x", sx(x1) - 2, oy + 15); label("y", ox + 6, sy(y1) + 6);
+  }
+  const inView = y => y >= y0 - (y1 - y0) * 0.02 && y <= y1 + (y1 - y0) * 0.02;
+  for (const it of spec.items || []) {
+    const c = it.color || "k";
+    if (it.t === "curve") {
+      const f = compile(it.f), [a, b] = it.domain || [x0, x1], N = Math.max(60, Math.ceil((b - a) * k / 2)), ph = r() * 6.28;
+      let seg = [];
+      const flush = () => { if (seg.length > 1) stroke(toD(seg), c, Math.min(1300, 200 + seg.length * 6)); seg = []; };
+      for (let i = 0; i <= N; i++) {
+        const x = a + (b - a) * i / N, y = f(x);
+        if (!isFinite(y) || !inView(y)) { flush(); continue; }
+        seg.push([sx(x), sy(y) + 0.25 * Math.sin(i * 0.04 + ph)]);
+      }
+      flush();
+    } else if (it.t === "fill") {
+      const ft = compile(it.top), fb = compile(it.bottom), [a, b] = it.domain, N = 80, top = [], bot = [];
+      for (let i = 0; i <= N; i++) { const x = a + (b - a) * i / N; const yt = ft(x), yb = fb(x); if (isFinite(yt) && isFinite(yb)) { top.push([sx(x), sy(Math.min(yt, y1))]); bot.push([sx(x), sy(Math.max(yb, y0))]); } }
+      if (top.length > 1) items.push({ type: "text", node: el("path", { d: toD(top.concat(bot.reverse())) + "Z", class: "fill c-" + c }, svg), dur: 400, step: 150 });
+    } else if (it.t === "line") stroke(shaky(sx(it.from[0]), sy(it.from[1]), sx(it.to[0]), sy(it.to[1])), c, 360);
+    else if (it.t === "dash") {
+      const ax = sx(it.from[0]), ay = sy(it.from[1]), bx = sx(it.to[0]), by = sy(it.to[1]), len = Math.hypot(bx - ax, by - ay);
+      for (let s = 0; s < len; s += 10) { const t1 = s / len, t2 = Math.min(1, (s + 6) / len); stroke(`M${(ax + (bx - ax) * t1).toFixed(1)} ${(ay + (by - ay) * t1).toFixed(1)}L${(ax + (bx - ax) * t2).toFixed(1)} ${(ay + (by - ay) * t2).toFixed(1)}`, c, 26); }
+    } else if (it.t === "poly") {
+      const pts = it.pts.map(p => [sx(p[0]), sy(p[1])]);
+      if (it.fill) items.push({ type: "text", node: el("path", { d: toD(pts) + "Z", class: "fill c-" + c }, svg), dur: 300, step: 100 });
+      for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; if (i === pts.length - 1 && it.open) break; stroke(shaky(p[0], p[1], q[0], q[1]), c, 260); }
+    } else if (it.t === "circle") {
+      const pts = []; for (let i = 0; i <= 72; i++) { const a = i / 72 * Math.PI * 2; pts.push([sx(it.c[0] + it.r * Math.cos(a)), sy(it.c[1] + it.r * Math.sin(a))]); }
+      stroke(toD(pts), c, 900);
+    } else if (it.t === "point") items.push({ type: "text", node: el("circle", { cx: sx(it.at[0]), cy: sy(it.at[1]), r: it.r || 3.2, class: "pt c-" + c }, svg), dur: 200, step: 140 });
+    else if (it.t === "lattice") {
+      const ft = compile(it.top), fb = compile(it.bottom), [a, b] = it.domain;
+      for (let x = Math.ceil(a); x <= b; x++) { const lo = Math.ceil(fb(x) - 1e-9), hi = Math.floor(ft(x) + 1e-9); for (let y = lo; y <= hi; y++) items.push({ type: "text", node: el("circle", { cx: sx(x), cy: sy(y), r: it.r || 2.4, class: "pt c-" + c }, svg), dur: 140, step: 14 }); items.push({ type: "gap", dur: 60 }); }
+    } else if (it.t === "label") label(it.text, sx(it.at[0]), sy(it.at[1]), c);
+  }
+  return { svg, items };
+}
+function figureNode(fig, seed, animate) {
+  const wrap = h("div", { class: "graph-wrap" });
+  if (fig.img) { wrap.classList.add("figbox"); wrap.append(h("img", { src: "data/figs/" + fig.img, alt: fig.alt || "문제 그림", loading: "lazy" })); return { node: wrap, items: [] }; }
+  const g = renderGraph(fig, seed); wrap.append(g.svg);
+  return { node: wrap, items: animate ? g.items : [] };
+}
+
+/* =========================== 목록 페이지 =========================== */
+function statusOf(k) { return store.get("rec-" + k, null); }
+function statusMark(rec) { if (!rec) return ""; return rec.st === "ok" ? `<span class="st-ok">✓ 맞음</span>` : rec.st === "no" ? `<span class="st-no">✗ 다시</span>` : rec.st === "sub" ? `<span class="st-sub">제출함</span>` : ""; }
+const tile = p => h("a", { class: "tile", href: `#${p.k}`, html: `<span class="n"><span>${p.n}번</span>${statusMark(statusOf(p.k))}</span><span class="t">${esc(p.t)}</span>` });
+// 목록: 학교(묶음) → 회차 → 문제. #set=isan1 이면 그 회차만
+async function listPage(only) {
+  document.title = "손풀이 수학 · 고1 공통수학2";
+  await loadOnce("data/index.js");
+  const S = window.__I || [];
+  app.innerHTML = "";
+  const all = S.flatMap(s => s.items), done = all.filter(p => (statusOf(p.k) || {}).st === "ok").length;
+  app.append(h("header", {},
+    h("div", { class: "eyebrow" }, "고1 2학기 기말 · 공통수학2 (명제 ~ 유리·무리함수)"),
+    h("h1", {}, "손풀이 수학 문제"),
+    h("p", { class: "lede" }, `${S.length}개 묶음 · ${all.length}문제 · 맞힌 문제 ${done}개. 문제를 고르면 먼저 직접 풀고, 막히면 손글씨 풀이를 한 단계씩 볼 수 있어요.`)));
+  const open = only || store.get("lastSet", null);
+  for (const g of [...new Set(S.map(s => s.g))]) {
+    const sec = h("section", { class: "card unit" }, h("h2", {}, g));
+    for (const s of S.filter(s => s.g === g)) {
+      const ok = s.items.filter(p => (statusOf(p.k) || {}).st === "ok").length;
+      const det = h("details", { class: "set", open: s.id === open || S.length === 1 ? "" : null }, h("summary", { html: `<span>${esc(s.name)}</span><span class="note">${s.items.length}문제 · 맞힘 ${ok}</span>` }));
+      det.addEventListener("toggle", () => { if (det.open) store.set("lastSet", s.id); });
+      if (s.id === "book") {
+        for (const u of UNITS) { const ps = s.items.filter(p => p.u === u); if (!ps.length) continue; const tiles = h("div", { class: "tiles" }); ps.forEach(p => tiles.append(tile(p))); det.append(h("div", { class: "label" }, `${u} · ${ps.length}`), tiles); }
+      } else { const tiles = h("div", { class: "tiles" }); s.items.forEach(p => tiles.append(tile(p))); det.append(tiles); }
+      sec.append(det);
+    }
+    app.append(sec);
+  }
+}
+
+/* =========================== 문제 페이지 =========================== */
+let P, C, T = {}, I, SET, KEY, state, runtime, current = -1, flow;
+async function problemPage(key) {
+  try { await Promise.all([loadOnce("data/concepts.js"), loadOnce("data/tips.js").catch(() => {}), loadOnce("data/index.js"), loadScript(`data/${key}.js`)]); }
+  catch (e) { app.innerHTML = `<p class="note">문제를 찾을 수 없어요. <a href="#">목록으로</a></p>`; return; }
+  P = window.__P; C = window.__C || {}; T = window.__T || {}; KEY = key;
+  SET = (window.__I || []).find(s => s.items.some(p => p.k === key)) || { id: "", name: "", items: [] };
+  I = SET.items; store.set("lastSet", SET.id);
+  document.title = `${SET.name} ${P.n}번 · ${P.title} · 손풀이 수학`;
+  resetState();
+  const k = I.findIndex(p => p.k === key), prev = I[k - 1], next = I[k + 1];
+  const nav = () => h("div", { class: "pager" },
+    prev ? h("a", { class: "btn small", href: `#${prev.k}` }, `← ${prev.n}번`) : h("span"),
+    h("a", { class: "btn small", href: `#set=${SET.id}` }, "목록"),
+    next ? h("a", { class: "btn small", href: `#${next.k}` }, `${next.n}번 →`) : h("span"));
+  app.innerHTML = "";
+  app.append(nav());
+  app.append(h("header", {}, h("div", { class: "eyebrow" }, `${SET.name} · ${P.n}번 · ${P.unit}${P.pt ? ` · ${P.pt}점` : ""}`), h("h1", {}, P.title)));
+  // 문제 카드
+  const card = h("section", { class: "card", "aria-labelledby": "ptitle" }, h("div", { class: "label", id: "ptitle" }, "문제"));
+  card.append(h("p", { class: "statement", html: tex(P.q) }));
+  if (P.box) {
+    const b = h("div", { class: "box" });
+    if (P.box.title) b.append(h("div", { class: "bt" }, `<${P.box.title}>`));
+    P.box.lines.forEach(l => b.append(h("p", { class: "statement", html: tex(l) })));
+    card.append(b);
+  }
+  if (P.q2) {
+    // q2가 "<보기>..." 로 시작하면 두 번째 상자로 그림 (상자가 둘인 문제)
+    const m2 = /^\s*<(보기|조건)>\s*\n?([\s\S]*)$/.exec(P.q2);
+    if (m2) {
+      const b = h("div", { class: "box" }, h("div", { class: "bt" }, `<${m2[1]}>`));
+      m2[2].split("\n").filter(l => l.trim()).forEach(l => b.append(h("p", { class: "statement", html: tex(l) })));
+      card.append(b);
+    } else card.append(h("p", { class: "statement", html: tex(P.q2) }));
+  }
+  if (P.fig) card.append(figureNode(P.fig, "fig" + P.n, false).node);
+  if (P.choices) {
+    // 선택지가 길면 한 줄에 덜 놓음
+    const longest = Math.max(...P.choices.map(c => c.replace(/\\[a-z]+|[{}$^_]/g, "").length));
+    const ul = h("ul", { class: "choices" + (longest > 26 ? " one" : longest > 12 ? " two" : "") });
+    P.choices.forEach((c, i) => ul.append(h("li", { html: `<span class="num">${"①②③④⑤"[i]}</span><span class="statement">${tex(c)}</span>` })));
+    card.append(ul);
+  }
+  const ids = [...new Set([...P.steps, ...((P.fast && P.fast.steps) || [])].flatMap(s => s.c || []))].filter(id => C[id]);
+  if (ids.length) {
+    const chips = h("div", { class: "chips" });
+    ids.forEach(id => chips.append(h("button", { type: "button", class: "chip", onclick: () => openConcept(id), html: `${esc(C[id].name)}<small>${esc(C[id].lv)}</small>` })));
+    card.append(h("div", { class: "label" }, "필요한 개념 · 눌러서 보기"), chips);
+  }
+  app.append(card);
+  app.append(solveCard());
+  // 풀이 단계
+  const toc = h("div", { class: "toc-list", id: "toc" });
+  const tocNote = h("p", { class: "note" }, "처음이라면 1단계부터, 앞부분을 안다면 막히는 단계부터 고르세요.");
+  const tocCard = h("section", { class: "card", "aria-labelledby": "ttitle" }, h("div", { class: "label", id: "ttitle" }, "풀이 단계 · 어디서부터 볼까요?"));
+  // 빠른풀이가 있는 문제: 기본풀이 / 빠른풀이 고르기
+  if (P.fast && (P.fast.steps || []).length) {
+    const seg = h("div", { class: "seg modes", role: "tablist", "aria-label": "풀이 종류" });
+    [["base", "기본풀이"], ["fast", "빠른풀이" + (P.fast.name ? " · " + P.fast.name : "")]].forEach(([m, label]) => {
+      seg.append(h("button", { type: "button", role: "tab", "data-mode": m, "aria-selected": m === "base" ? "true" : "false", onclick: () => setMode(m) }, label));
+    });
+    tocCard.append(seg);
+  }
+  tocCard.append(toc, tocNote);
+  app.append(tocCard);
+  flow = h("div", { id: "flow" }); app.append(flow);
+  app.append(faqCard());
+  app.append(nav());
+  buildToc(toc);
+  // 손글씨 폭을 정확히 재려면 쓰는 한글 글자를 먼저 받아 둠 (구글 폰트가 필요한 조각만 받음)
+  const used = JSON.stringify(P) + ids.map(id => JSON.stringify(C[id])).join("") + (P.tips || []).map(t => JSON.stringify(T[t] || "")).join("");
+  const chars = [...new Set(used.match(/[가-힣]/g) || [])].join("");
+  try { await Promise.race([document.fonts.load(`${HAND}px "Gamja Flower"`, chars), new Promise(r => setTimeout(r, 3000))]); } catch (e) {}
+}
+function resetState() {
+  P._base = P.steps; MODE = "base";
+  state = { problem: KEY, startedAt: new Date().toISOString(), startStep: null, steps: [], conceptsViewed: [], answerChecks: [] };
+  resetSteps();
+}
+function resetSteps() {
+  state.steps = P.steps.map((s, i) => ({ step: i + 1, seen: false, understood: false, helpLevel: 0, faqViewed: [], quizzes: [] }));
+  runtime = P.steps.map(s => {
+    const pool = (s.c || []).flatMap(id => (C[id] && C[id].qz || []).map((q, k) => ({ ...q, key: id + k })));
+    return { pool, used: new Set(), lastQuiz: null, quizOpen: false, busy: false, done: false };
+  });
+}
+// 기본풀이(base) ↔ 빠른풀이(fast) 바꾸기: 지금 보는 단계 목록만 바꿔 끼움
+let MODE = "base";
+function setMode(m) {
+  if (m === MODE || (m === "fast" && !P.fast)) return;
+  skipAll(); MODE = m;
+  P.steps = m === "fast" ? P.fast.steps : P._base;
+  resetSteps(); current = -1;
+  const toc = $("#toc"); toc.innerHTML = ""; buildToc(toc);
+  flow.innerHTML = "";
+  document.querySelectorAll(".seg.modes button").forEach(b => b.setAttribute("aria-selected", b.dataset.mode === m ? "true" : "false"));
+  const note = toc.nextElementSibling;
+  if (note) note.textContent = m === "fast" ? "빠른풀이는 시험장에서 빨리 푸는 방법이에요. 기본풀이를 이해한 뒤 보면 좋아요." : "처음이라면 1단계부터, 앞부분을 안다면 막히는 단계부터 고르세요.";
+}
+// ---------- 꿀팁 · 변형 퀴즈 · 꼬리 질문 ----------
+function tipOf(ref) {
+  if (!ref) return null;
+  const m = /^x(\d)$/.exec(ref);
+  if (m) { const t = (P.tipx || [])[+m[1]]; return t ? { name: t.t, off: !!t.off, l: t.l, ex: t.ex } : null; }
+  return T[ref] || null;
+}
+const allTips = () => [...(P.tips || []).map(id => tipOf(id)), ...(P.tipx || []).map((_, k) => tipOf("x" + k))].filter(Boolean);
+function tipCard(t, seed) {
+  const card = h("div", { class: "concept tip" }, h("div", { class: "label", html: `꿀팁 · ${esc(t.name)}${t.off ? ' <span class="badge off">교육과정 밖</span>' : ""}` }));
+  const items = writeLines(linesBox(card), t.l, "tl" + seed);
+  if (t.ex && t.ex.length) { card.append(h("div", { class: "note" }, "예")); items.push(...writeLines(linesBox(card), t.ex, "te" + seed)); }
+  return { card, items };
+}
+// 쉽게 푸는 팁 묶음 (정답을 맞혔을 때, 풀이를 마쳤을 때)
+function tipsBlock(seed) {
+  const tips = allTips(); if (!tips.length) return null;
+  const block = h("div", { class: "block" }, h("div", { class: "label" }, "쉽게 푸는 팁"));
+  const items = [];
+  tips.forEach((t, k) => { const c = tipCard(t, seed + k); block.append(c.card); items.push(...c.items, { type: "gap", dur: 150 }); });
+  return { block, items };
+}
+// 문제 전용 변형 퀴즈: 보통 → (맞히면) 쉬움/어려움 이어서
+function variantQuizzes(parent) {
+  const qz = (P.qz || []).slice().sort((a, b) => Math.abs(a.lv - 2) - Math.abs(b.lv - 2));
+  if (!qz.length) return;
+  const wrap = h("div", { class: "block" }, h("div", { class: "label" }, "이 문제 변형 퀴즈"));
+  parent.append(wrap);
+  let k = 0;
+  const next = () => {
+    if (k >= qz.length) { wrap.append(h("p", { class: "feedback ok" }, "변형 퀴즈를 모두 풀었어요!")); return; }
+    const Q = qz[k++];
+    const box = h("div", { class: "block" }, h("div", { class: "label" }, `변형 ${k} · ${["", "쉬움", "보통", "어려움"][Q.lv] || ""}`));
+    const ql = h("div", { class: "lines" }), opts = h("div", { class: "opts" }), fb = h("p", { class: "feedback", "aria-live": "polite" });
+    box.append(ql, opts, fb); wrap.append(box);
+    Q.q.forEach((ln, j) => ql.append(renderLine(ln, `vq${P.n}${k}${j}`).svg));
+    let tries = 0;
+    shuffle(Q.o.map((_, i) => i)).forEach(i => {
+      const b = h("button", { type: "button", class: "opt", "aria-label": "보기: " + plain(Q.o[i]) }); b.append(renderLine(Q.o[i], `vo${P.n}${k}${i}`).svg);
+      b.addEventListener("click", () => {
+        tries++;
+        if (i === Q.a) { b.classList.add("right"); opts.querySelectorAll("button").forEach(x => x.disabled = true); fb.className = "feedback ok"; fb.textContent = tries === 1 ? "정답이에요!" : "정답이에요! 이번엔 한 번에 맞혀 봐요."; if (k < qz.length) box.append(h("button", { type: "button", class: "btn small", onclick: e => { e.currentTarget.remove(); next(); } }, "다음 변형 문제")); else next(); }
+        else { b.classList.add("wrong"); b.disabled = true; fb.className = "feedback no"; fb.textContent = "다시 생각해 보세요. " + Q.h; }
+      });
+      opts.append(b);
+    });
+  };
+  next();
+}
+// 꼬리 질문 카드 (문제 화면 아래, 언제든)
+function faqCard() {
+  const card = h("section", { class: "card", "aria-labelledby": "qtitle" }, h("div", { class: "label", id: "qtitle" }, "궁금한 점 · 꼬리 질문"));
+  const list = h("div", { class: "chips" }), out = h("div", { class: "extra" });
+  (P.faq || []).forEach((f, n) => {
+    const b = h("button", { type: "button", class: "chip", "aria-pressed": "false" }, f.q);
+    b.addEventListener("click", () => {
+      if (b.getAttribute("aria-pressed") === "true") return;
+      b.setAttribute("aria-pressed", "true");
+      const block = h("div", { class: "block faqcard" }, h("div", { class: "label" }, "질문: " + f.q));
+      out.prepend(block);
+      const items = writeLines(linesBox(block), f.a, `fq${P.n}-${n}-`);
+      const t = tipOf(f.tip); if (t) { const c = tipCard(t, "fqt" + n); block.append(c.card); items.push({ type: "gap", dur: 200 }, ...c.items); }
+      scrollTo(block); play(items);
+    });
+    list.append(b);
+  });
+  card.append(list, out);
+  if (!(P.faq || []).length) card.hidden = true;
+  AIREADY.then(ok => {
+    if (!ok) return;
+    const ta = h("textarea", { id: "tq-all", maxlength: "300", placeholder: "이 문제에서 궁금한 것을 적어 주세요" });
+    const status = h("p", { class: "status", "aria-live": "polite" });
+    const b = h("button", { type: "button", class: "btn primary" }, "AI 선생님께 바로 묻기");
+    b.addEventListener("click", async () => {
+      const q = ta.value.trim();
+      if (!q) { status.textContent = "궁금한 부분을 먼저 적어 주세요."; ta.focus(); return; }
+      b.disabled = true; status.textContent = ""; ta.value = "";
+      const block = h("div", { class: "block faqcard aicard" }, h("div", { class: "label" }, "AI 선생님 답"), h("p", { class: "asked" }, "질문: " + q));
+      out.prepend(block); scrollTo(block);
+      await aiAnswer(block, q, null);
+      b.disabled = false;
+    });
+    card.append(h("div", { class: "ask" }, h("label", { class: "note", for: "tq-all" }, (P.faq || []).length ? "목록에 없는 질문은 AI 선생님께 바로 물어보세요." : "궁금한 점은 AI 선생님께 바로 물어보세요."), ta, h("div", { class: "ask-row" }, b), status));
+    card.hidden = false;
+  });
+  return card;
+}
+// 실험판: 내 컴퓨터의 claude -p 로 답 받기 (같은 문제에서는 앞 대화를 이어서 기억)
+async function aiAnswer(block, q, step) {
+  const key = KEY;
+  const wait = h("p", { class: "note aiwait" }, "AI 선생님이 답을 쓰는 중이에요…");
+  block.append(wait);
+  try {
+    const r = await fetch("api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, step, q, sid: AI.sid[key] || null }) });
+    const j = await r.json().catch(() => ({}));
+    wait.remove();
+    if (!r.ok || !j.lines) { block.append(h("p", { class: "status" }, j.error || "답을 받지 못했어요. 다시 눌러 주세요.")); return false; }
+    if (j.sid) AI.sid[key] = j.sid;
+    let items;
+    const seed = `ai${Date.now()}-`;
+    try { items = writeLines(linesBox(block), j.lines, seed); }
+    catch (e) { block.append(h("p", { class: "statement" }, j.lines.join(" "))); return true; }
+    if (j.graph) { try { const f = figureNode(j.graph, seed + "g", true); block.append(f.node); items.push({ type: "gap", dur: 200 }, ...f.items); } catch (e) {} }
+    await play(items);
+    return true;
+  } catch (e) {
+    wait.remove();
+    block.append(h("p", { class: "status" }, "AI 서버에 연결하지 못했어요. server.py 창이 켜져 있는지 확인해 주세요."));
+    return false;
+  }
+}
+const levelsOf = i => { const s = P.steps[i], L = []; if (s.x && s.x.length) L.push("x"); if ((s.c || []).some(id => C[id])) L.push("concept", "easy"); return L; };
+
+// ---------- 직접 풀어보기 ----------
+function solveCard() {
+  const card = h("section", { class: "card", id: "solve", "aria-labelledby": "stitle" }, h("div", { class: "label", id: "stitle" }, "직접 풀어보기"));
+  const seg = h("div", { class: "seg", role: "tablist", "aria-label": "답을 내는 방법" });
+  const panes = {};
+  [["answer", "정답 입력"], ["pen", "풀이 쓰기"], ["photo", "사진으로 내기"]].forEach(([m, label], k) => {
+    const b = h("button", { type: "button", role: "tab", id: "tab-" + m, "aria-selected": k === 0 ? "true" : "false", "aria-controls": "pane-" + m }, label);
+    b.addEventListener("click", () => { seg.querySelectorAll("button").forEach(x => { const on = x === b; x.setAttribute("aria-selected", on); panes[x.id.slice(4)].hidden = !on; }); if (m === "pen") pad.resize(); });
+    seg.append(b);
+    panes[m] = h("div", { class: "pane", id: "pane-" + m, role: "tabpanel", "aria-labelledby": "tab-" + m, hidden: k === 0 ? null : "" });
+  });
+  card.append(seg, panes.answer, panes.pen, panes.photo, h("div", { id: "solveResult", "aria-live": "polite" }), h("div", { id: "subs" }));
+  buildAnswer(panes.answer);
+  pad = setupPad(panes.pen);
+  setupPhoto(panes.photo);
+  setTimeout(renderSubs, 0);
+  return card;
+}
+function setResult(node) { const r = $("#solveResult"); r.innerHTML = ""; r.append(node); scrollTo(node); }
+// 오답 힌트의 단계 번호는 기본풀이 기준
+function gotoStepBtn(n, prefix = "") { const S = (P._base || P.steps)[n - 1]; if (!S) return null; return h("button", { type: "button", class: "btn small goto", onclick: () => { setMode("base"); startAt(n - 1); } }, `${prefix}${n}단계 '${S.t}' 풀이 보기`); }
+function record(st) { const old = statusOf(KEY); if (old && old.st === "ok" && st !== "ok") return; store.set("rec-" + KEY, { st, at: new Date().toISOString() }); }
+function parseNum(s) {
+  s = String(s).replace(/[−–]/g, "-").replace(/\s+/g, "");
+  if (!s) return null;
+  const m = s.match(/^(-?\d+(?:\.\d+)?)(?:\/(-?\d+(?:\.\d+)?))?$/);
+  if (!m) return NaN;
+  return m[2] !== undefined ? (+m[2] ? +m[1] / +m[2] : NaN) : +m[1];
+}
+function wrongResult(value) {
+  const hint = (P.hints || {})[String(value)];
+  const block = h("div", { class: "block" }, h("p", { class: "verdict wrong" }, "아쉬워요, 다시 확인해 보세요"));
+  const box = h("div", { class: "hintbox" }, h("p", {}, hint ? hint.h : "어느 단계에서 막혔는지 풀이 단계를 하나씩 확인해 보세요."));
+  const b = gotoStepBtn(hint ? hint.s : 1); if (b) box.append(b);
+  block.append(box);
+  return block;
+}
+function rightResult() {
+  const block = h("div", { class: "block" }, h("p", { class: "verdict correct" }, "정답이에요!"),
+    h("p", { class: "summary" }, "풀이 과정도 맞는지 궁금하면 '풀이 쓰기'나 '사진으로 내기'로 선생님께 제출해 보세요."));
+  afterSolved(block);
+  return block;
+}
+// 맞힌 뒤: 쉽게 푸는 팁 + 변형 퀴즈
+function afterSolved(parent) {
+  const tb = tipsBlock("ok" + P.n);
+  if (tb) { parent.append(tb.block); setTimeout(() => play(tb.items), 300); }
+  variantQuizzes(parent);
+}
+function buildAnswer(pane) {
+  const A = P.answer;
+  if (A.type === "choice") {
+    const pick = h("div", { class: "pick", role: "group", "aria-label": "답 고르기" });
+    let chosen = null;
+    const go = h("button", { type: "button", class: "btn primary", disabled: "" }, "채점하기");
+    for (let i = 1; i <= 5; i++) {
+      const b = h("button", { type: "button", "aria-pressed": "false", "aria-label": `${i}번` }, "①②③④⑤"[i - 1]);
+      b.addEventListener("click", () => { chosen = i; pick.querySelectorAll("button").forEach(x => { x.setAttribute("aria-pressed", x === b); x.classList.remove("ok", "no"); }); go.disabled = false; });
+      pick.append(b);
+    }
+    go.addEventListener("click", () => {
+      if (!chosen) return;
+      const ok = chosen === A.value;
+      pick.querySelectorAll("button")[chosen - 1].classList.add(ok ? "ok" : "no");
+      state.answerChecks.push({ at: new Date().toISOString(), value: chosen, ok });
+      record(ok ? "ok" : "no");
+      setResult(ok ? rightResult() : wrongResult(chosen));
+    });
+    pane.append(pick, h("div", { class: "ask-row" }, go));
+  } else if (A.type === "num") {
+    const inp = h("input", { class: "ans-in", type: "text", autocomplete: "off", spellcheck: "false", "aria-label": "답", placeholder: "답" });
+    const form = h("form", { class: "ask-row", novalidate: "" }, inp, h("button", { class: "btn primary", type: "submit" }, "채점하기"));
+    const note = h("p", { class: "note" }, "음수는 -2, 분수는 1/2 처럼 적어요.");
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      const v = parseNum(inp.value);
+      inp.classList.remove("ok", "no");
+      if (v === null) { note.textContent = "답을 먼저 적어 주세요."; return; }
+      if (Number.isNaN(v)) { note.textContent = "숫자로 적어 주세요. (예: -2, 1/2)"; return; }
+      const ok = Math.abs(v - parseNum(A.value)) < 1e-9;
+      inp.classList.add(ok ? "ok" : "no");
+      state.answerChecks.push({ at: new Date().toISOString(), value: inp.value, ok });
+      record(ok ? "ok" : "no");
+      const key = Object.keys(P.hints || {}).find(k => Math.abs(parseNum(k) - v) < 1e-9);
+      setResult(ok ? rightResult() : wrongResult(key ?? "_"));
+    });
+    pane.append(form, note);
+  } else {
+    pane.append(h("p", { class: "note" }, P.type === "proof" ? "증명은 '풀이 쓰기'나 '사진으로 내기'로 제출하면 선생님이 확인해 줘요. 아래에서 모범 답안을 볼 수도 있어요." : "이 문제는 답이 식이나 문장이라, 답을 확인하고 스스로 맞았는지 표시해요."));
+    const show = h("button", { type: "button", class: "btn primary" }, "정답 확인하기");
+    show.addEventListener("click", () => {
+      show.disabled = true;
+      const block = h("div", { class: "block" }, h("div", { class: "showans statement", html: "정답: " + tex(A.show) }));
+      const row = h("div", { class: "ask-row" });
+      const mark = ok => { state.answerChecks.push({ at: new Date().toISOString(), self: true, ok }); record(ok ? "ok" : "no"); row.innerHTML = ""; row.append(h("p", { class: "summary" }, ok ? "잘했어요! 풀이도 확인해 보세요." : "풀이 단계를 처음부터 보며 다시 풀어 보세요."), ok ? null : gotoStepBtn(1)); if (ok) afterSolved(block); };
+      row.append(h("button", { type: "button", class: "btn", onclick: () => mark(true) }, "맞았어요"), h("button", { type: "button", class: "btn", onclick: () => mark(false) }, "틀렸어요"));
+      block.append(row); setResult(block);
+    });
+    pane.append(h("div", { class: "ask-row" }, show));
+  }
+}
+// 제출: 지금은 이 기기에 저장. 서버를 붙이면 여기서 업로드
+function submitSolution(mode, data, size, status) {
+  const all = store.get("subs-" + KEY, []);
+  all.push({ id: Date.now().toString(36), at: new Date().toISOString(), mode, size, status: "검사 대기", data });
+  if (!store.set("subs-" + KEY, all.slice(-3))) store.set("subs-" + KEY, all.slice(-3).map(s => ({ ...s, data: undefined })));
+  record("sub");
+  setResult(h("div", { class: "block" }, h("p", { class: "verdict sent" }, "제출했어요"), h("p", { class: "summary" }, "선생님이 검사한 뒤 틀린 곳과 힌트를 알려 드려요. 그동안 아래 풀이 단계를 봐도 좋아요.")));
+  status.textContent = ""; renderSubs();
+}
+function renderSubs() {
+  const box = $("#subs"); if (!box) return;
+  const all = store.get("subs-" + KEY, []); box.innerHTML = "";
+  if (!all.length) return;
+  const ul = h("ul", { class: "sub-list" });
+  all.slice().reverse().forEach(s => { const d = new Date(s.at); ul.append(h("li", {}, h("span", {}, `${d.getMonth() + 1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} · ${s.mode === "pen" ? "손풀이" : "사진"} · ${fmt(s.size)}`), h("span", { class: "badge" }, s.status))); });
+  box.append(h("div", { class: "block" }, h("div", { class: "label" }, "제출한 풀이"), ul));
+}
+let pad = null;
+function setupPad(pane) {
+  pane.innerHTML = `<div class="pen-tools">
+      <button class="swatch" type="button" data-color="k" aria-label="검정 펜" aria-pressed="true" style="background:var(--ink)"></button>
+      <button class="swatch" type="button" data-color="r" aria-label="빨강 펜" aria-pressed="false" style="background:var(--red)"></button>
+      <button class="swatch" type="button" data-color="b" aria-label="파랑 펜" aria-pressed="false" style="background:var(--blue)"></button>
+      <button class="btn small" type="button" data-eraser aria-pressed="false">지우개</button>
+      <button class="btn small" type="button" data-undo>되돌리기</button>
+      <button class="btn small" type="button" data-clear>모두 지우기</button></div>
+    <div class="pad-wrap sheet"><canvas class="pad" aria-label="풀이를 쓰는 칸"></canvas><p class="pad-empty">여기에 펜이나 손가락으로 풀이를 써 주세요</p></div>
+    <p class="note" data-info>획은 그림이 아니라 좌표로 저장돼요.</p>
+    <div class="ask-row"><button class="btn primary" type="button" data-send>선생님께 제출</button></div>
+    <p class="status" aria-live="polite"></p>`;
+  const wrap = $(".pad-wrap", pane), cv = $("canvas", wrap), ctx = cv.getContext("2d"), empty = $(".pad-empty", wrap), info = $("[data-info]", pane), status = $(".status", pane);
+  const VAR = { k: "--ink", r: "--red", b: "--blue" }, FALLBACK = { k: "#1c2540", r: "#cf3f37", b: "#2860c4" };
+  const strokes = [], undo = [];
+  let cur = null, color = "k", eraser = false, penSeen = false, dpr = 1, palette = { ...FALLBACK };
+  const width = p => 1.3 + p * 2.4;
+  const readPalette = () => { const cs = getComputedStyle(document.documentElement); for (const k in VAR) palette[k] = cs.getPropertyValue(VAR[k]).trim() || FALLBACK[k]; };
+  const seg = (c, a, b, col) => { c.strokeStyle = col; c.lineWidth = width((a[2] + b[2]) / 2); c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); };
+  function drawStroke(c, s, map) { const p = s.pts, col = map[s.c]; c.lineCap = "round"; c.lineJoin = "round"; if (p.length === 1) { c.fillStyle = col; c.beginPath(); c.arc(p[0][0], p[0][1], width(p[0][2]) / 2, 0, 7); c.fill(); return; } for (let i = 1; i < p.length; i++) seg(c, p[i - 1], p[i], col); }
+  const updateInfo = () => { empty.hidden = strokes.length > 0; info.textContent = strokes.length ? `획 ${strokes.length}개 · 저장 크기 ${fmt(bytes(strokes))} (그림이 아니라 좌표로 저장돼요)` : "획은 그림이 아니라 좌표로 저장돼요."; };
+  function redraw() { readPalette(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); strokes.forEach(s => drawStroke(ctx, s, palette)); updateInfo(); }
+  function resize() { const r = cv.getBoundingClientRect(); if (!r.width) return; dpr = window.devicePixelRatio || 1; cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); redraw(); }
+  new ResizeObserver(resize).observe(wrap);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
+  const r1 = n => Math.round(n * 10) / 10;
+  const pos = e => { const r = cv.getBoundingClientRect(); return [r1(e.clientX - r.left), r1(e.clientY - r.top), e.pointerType === "pen" ? r1(e.pressure || 0.5) : 0.5]; };
+  function eraseAt(pt) { const removed = []; for (let i = strokes.length - 1; i >= 0; i--) if (strokes[i].pts.some(q => Math.hypot(q[0] - pt[0], q[1] - pt[1]) < 12)) { removed.push({ s: strokes[i], i }); strokes.splice(i, 1); } if (removed.length) { cur.removed.push(...removed); redraw(); } }
+  cv.addEventListener("pointerdown", e => {
+    if (e.pointerType === "pen") penSeen = true;
+    if (e.pointerType === "touch" && penSeen) return; // 펜을 쓰는 중이면 손바닥 터치 무시
+    if (e.button > 0 || cur) return;
+    e.preventDefault(); cv.setPointerCapture(e.pointerId);
+    const pt = pos(e);
+    if (eraser) { cur = { id: e.pointerId, removed: [] }; eraseAt(pt); return; }
+    cur = { id: e.pointerId, s: { c: color, pts: [pt] } }; strokes.push(cur.s); drawStroke(ctx, cur.s, palette); updateInfo();
+  });
+  cv.addEventListener("pointermove", e => {
+    if (!cur || e.pointerId !== cur.id) return;
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    for (const ev of (evs.length ? evs : [e])) { const pt = pos(ev); if (!cur.s) { eraseAt(pt); continue; } const last = cur.s.pts[cur.s.pts.length - 1]; if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) < 1) continue; cur.s.pts.push(pt); seg(ctx, last, pt, palette[cur.s.c]); }
+  });
+  const end = e => { if (!cur || e.pointerId !== cur.id) return; if (cur.s) undo.push({ add: cur.s }); else if (cur.removed.length) undo.push({ removed: cur.removed }); cur = null; updateInfo(); };
+  cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+  const sw = pane.querySelectorAll(".swatch"), er = $("[data-eraser]", pane);
+  const setEraser = on => { eraser = on; er.setAttribute("aria-pressed", on); };
+  sw.forEach(b => b.addEventListener("click", () => { color = b.dataset.color; setEraser(false); sw.forEach(x => x.setAttribute("aria-pressed", x === b)); }));
+  er.addEventListener("click", () => setEraser(!eraser));
+  $("[data-undo]", pane).addEventListener("click", () => { const a = undo.pop(); if (!a) return; if (a.add) { const i = strokes.lastIndexOf(a.add); if (i >= 0) strokes.splice(i, 1); } else a.removed.slice().reverse().forEach(({ s, i }) => strokes.splice(Math.min(i, strokes.length), 0, s)); redraw(); });
+  $("[data-clear]", pane).addEventListener("click", () => { if (!strokes.length) return; undo.push({ removed: strokes.map((s, i) => ({ s, i })).reverse() }); strokes.length = 0; redraw(); });
+  $("[data-send]", pane).addEventListener("click", () => {
+    if (!strokes.length) { status.textContent = "먼저 풀이를 써 주세요."; return; }
+    const r = cv.getBoundingClientRect(), data = { w: Math.round(r.width), h: Math.round(r.height), strokes: JSON.parse(JSON.stringify(strokes)) };
+    submitSolution("pen", JSON.stringify(data), bytes(data), status);
+  });
+  return { resize };
+}
+// 사진: 긴 변 1280px, JPEG 0.72 로 줄여서 저장 (휴대폰 원본 3~10MB → 보통 100~250KB)
+const PHOTO_MAX = 1280, PHOTO_Q = 0.72;
+async function shrinkPhoto(f) {
+  const src = URL.createObjectURL(f);
+  try {
+    const im = new Image(); im.src = src; await im.decode();
+    const k = Math.min(1, PHOTO_MAX / Math.max(im.naturalWidth, im.naturalHeight));
+    const w = Math.round(im.naturalWidth * k), hh = Math.round(im.naturalHeight * k);
+    const c = document.createElement("canvas"); c.width = w; c.height = hh;
+    const ctx = c.getContext("2d"); ctx.imageSmoothingQuality = "high"; ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, hh); ctx.drawImage(im, 0, 0, w, hh);
+    const blob = await new Promise(res => c.toBlob(res, "image/jpeg", PHOTO_Q));
+    if (!blob) throw new Error("encode");
+    return { blob, w, h: hh };
+  } finally { URL.revokeObjectURL(src); }
+}
+const toDataURL = blob => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
+function setupPhoto(pane) {
+  pane.innerHTML = `<div class="ask-row"><label class="btn">카메라로 찍기<input type="file" accept="image/*" capture="environment" hidden></label><label class="btn">앨범에서 고르기<input type="file" accept="image/*" hidden></label></div>
+    <img class="photo-prev" alt="제출할 풀이 사진" hidden><p class="note" data-size hidden></p>
+    <p class="note">풀이 전체가 보이게, 밝은 곳에서 위에서 내려다보고 찍어 주세요. 사진은 글씨가 읽히는 크기까지 줄여서 저장해요.</p>
+    <div class="ask-row"><button class="btn primary" type="button" data-send disabled>선생님께 제출</button></div><p class="status" aria-live="polite"></p>`;
+  const img = $(".photo-prev", pane), send = $("[data-send]", pane), status = $(".status", pane), note = $("[data-size]", pane);
+  let photo = null, url = null;
+  pane.querySelectorAll("input[type=file]").forEach(inp => inp.addEventListener("change", async e => {
+    const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return;
+    status.textContent = "사진을 줄이는 중이에요...";
+    try { photo = await shrinkPhoto(f); if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(photo.blob); img.src = url; img.hidden = false; note.textContent = `제출할 사진 ${photo.w}×${photo.h} · ${fmt(photo.blob.size)} (원본 ${fmt(f.size)})`; note.hidden = false; send.disabled = false; status.textContent = ""; }
+    catch (err) { status.textContent = "이 사진은 열 수 없어요. 다른 사진을 골라 주세요."; }
+  }));
+  send.addEventListener("click", async () => { if (!photo) return; send.disabled = true; try { submitSolution("photo", await toDataURL(photo.blob), photo.blob.size, status); } catch (e) { status.textContent = "제출하지 못했어요. 다시 눌러 주세요."; } finally { send.disabled = false; } });
+}
+
+// ---------- 풀이 단계 ----------
+function buildToc(list) {
+  P.steps.forEach((s, i) => { const b = h("button", { type: "button", class: "toc-item", "data-i": i, onclick: () => startAt(i), html: `<span class="n">${i + 1} / ${P.steps.length}</span><span class="t"></span><span class="st"></span>` }); $(".t", b).textContent = s.t; list.append(b); });
+  updateToc();
+}
+function updateToc() {
+  document.querySelectorAll(".toc-item").forEach(b => {
+    const i = +b.dataset.i, S = state.steps[i], st = $(".st", b);
+    b.classList.toggle("current", i === current); b.setAttribute("aria-current", i === current ? "step" : "false");
+    const helped = S.helpLevel || S.faqViewed.length;
+    st.className = "st" + (S.understood ? " ok" : "");
+    st.textContent = S.understood ? (helped ? "이해함 · 도움 받음" : "이해함") : i === current ? "보는 중" : S.seen ? "봤음" : "";
+  });
+}
+function startAt(i) { skipAll(); flow.innerHTML = ""; runtime.forEach(rt => { rt.busy = false; rt.quizOpen = false; rt.done = false; }); if (state.startStep === null) state.startStep = i + 1; renderStep(i); }
+function stepCard(tag, title) {
+  const art = h("article", { class: "card sheet", html: `<div class="step-head"><div><div class="step-tag"></div><div class="step-title"></div></div><button class="btn small" type="button" data-replay>다시 쓰기</button></div><div class="lines main" title="누르면 바로 끝까지 보여요"></div><div class="hint-tap">손글씨를 누르면 바로 끝까지 보여요</div><div class="extra"></div><div class="actions step-actions"></div>` });
+  $(".step-tag", art).textContent = tag; $(".step-title", art).textContent = title;
+  flow.append(art); return art;
+}
+function addBlock(art, label, cls = "") { const ex = $(".extra", art), b = h("div", { class: "block " + cls }, h("div", { class: "label" }, label)); ex.insertBefore(b, $(".ask", ex)); return b; }
+function renderStep(i) {
+  const S = P.steps[i], rt = runtime[i];
+  current = i; state.steps[i].seen = true; updateToc();
+  const art = stepCard(`풀이 ${i + 1} / ${P.steps.length}`, S.t), box = $(".lines.main", art);
+  const write = () => { box.innerHTML = ""; const items = writeLines(box, S.l, `s${P.n}-${i}-`); if (S.g) { const f = figureNode(S.g, "g" + P.n + i, true); box.append(f.node); items.push(...f.items); } return play(items); };
+  box.addEventListener("click", skipAll);
+  $("[data-replay]", art).addEventListener("click", () => { skipAll(); write(); });
+  scrollTo(art);
+  rt.busy = true; renderActions(art, i);
+  write().then(() => { rt.busy = false; renderActions(art, i); });
+}
+function pickQuiz(i, delta) {
+  const rt = runtime[i], free = rt.pool.filter(q => !rt.used.has(q.key)), last = rt.lastQuiz;
+  if (!free.length) return null;
+  if (!last) return free.find(q => q.lv === 2) || free[0];
+  const L = last.lv;
+  const c = delta < 0 ? free.filter(q => q.lv < L).sort((a, b) => b.lv - a.lv) : delta > 0 ? free.filter(q => q.lv > L).sort((a, b) => a.lv - b.lv) : free.filter(q => q.lv === L);
+  return c[0] || null;
+}
+function renderActions(art, i) {
+  const A = $(".step-actions", art), st = state.steps[i], rt = runtime[i], last = i === P.steps.length - 1;
+  A.innerHTML = "";
+  if (rt.done || rt.busy) return;
+  const btn = (label, cls, fn, parent = A) => { const b = h("button", { type: "button", class: "btn" + (cls ? " " + cls : ""), onclick: fn }, label); parent.append(b); return b; };
+  btn(last ? "이해했어요 · 마무리" : "이해했어요 · 다음 풀이", "primary", () => finishStep(art, i));
+  const L = levelsOf(i);
+  if (st.helpLevel < L.length) btn(st.helpLevel === 0 ? "잘 모르겠어요" : "그래도 잘 모르겠어요", "", () => showHelp(art, i));
+  else ensureFaq(art, i);
+  if (rt.quizOpen) return;
+  if (!rt.lastQuiz) { if (pickQuiz(i, 0)) btn("미니퀴즈로 확인하기", "", () => nextQuiz(art, i, 0)); return; }
+  const dirs = [["더 쉽게", -1], ["비슷하게", 0], ["더 어렵게", 1]].filter(([, d]) => pickQuiz(i, d));
+  if (!dirs.length) return;
+  const more = h("div", { class: "more" }, h("span", { class: "label" }, "문제 더 풀기"));
+  dirs.forEach(([l, d]) => btn(l, "small", () => nextQuiz(art, i, d), more));
+  A.append(more);
+}
+function finishStep(art, i) {
+  runtime[i].done = true; state.steps[i].understood = true;
+  art.querySelectorAll(".extra button, .extra textarea").forEach(x => x.disabled = true);
+  renderActions(art, i); updateToc();
+  if (i < P.steps.length - 1) renderStep(i + 1); else renderFinal();
+}
+async function showHelp(art, i) {
+  const S = P.steps[i], st = state.steps[i], rt = runtime[i], kind = levelsOf(i)[st.helpLevel];
+  st.helpLevel++; rt.busy = true; renderActions(art, i); updateToc();
+  let block, items = [];
+  if (kind === "x") { block = addBlock(art, "자세한 설명"); items = writeLines(linesBox(block), S.x, `x${P.n}-${i}-`); }
+  else {
+    block = addBlock(art, kind === "concept" ? "필요한 개념" : "더 쉽게 설명");
+    for (const id of (S.c || [])) {
+      const c = C[id]; if (!c) continue;
+      const card = h("div", { class: "concept" }, h("div", { class: "label" }, `${c.name} (${c.lv})`));
+      block.append(card);
+      items.push({ type: "gap", dur: 150 }, ...writeLines(linesBox(card), kind === "concept" ? c.l : c.e, `${kind}${id}-`));
+      if (!state.conceptsViewed.includes(id)) state.conceptsViewed.push(id);
+    }
+  }
+  scrollTo(block);
+  await play(items);
+  if (rt.done) return;
+  rt.busy = false;
+  if (st.helpLevel === 1 && !rt.lastQuiz && pickQuiz(i, 0)) { nextQuiz(art, i, 0); return; }
+  renderActions(art, i);
+}
+function ensureFaq(art, i) {
+  const ex = $(".extra", art);
+  if ($(".ask", ex)) return;
+  const box = h("div", { class: "ask" });
+  const faq = P.faq || [];
+  if (faq.length) {
+    const list = h("div", { class: "chips" });
+    faq.forEach((f, n) => {
+      const b = h("button", { type: "button", class: "chip", "aria-pressed": "false" }, f.q);
+      b.addEventListener("click", () => {
+        if (b.getAttribute("aria-pressed") === "true") return;
+        b.setAttribute("aria-pressed", "true");
+        if (!state.steps[i].faqViewed.includes(n)) state.steps[i].faqViewed.push(n); updateToc();
+        const block = addBlock(art, "자주 묻는 질문", "faqcard");
+        block.append(h("p", { class: "asked" }, "질문: " + f.q));
+        const items = writeLines(linesBox(block), f.a, `f${P.n}-${n}-`);
+        const t = tipOf(f.tip); if (t) { const c = tipCard(t, "ft" + n); block.append(c.card); items.push({ type: "gap", dur: 200 }, ...c.items); }
+        scrollTo(block); play(items);
+      });
+      list.append(b);
+    });
+    box.append(h("div", { class: "label" }, "자주 묻는 질문 · 눌러서 보기"), list);
+  }
+  const id = `tq-${i}`;
+  const ta = h("textarea", { id, maxlength: "300", placeholder: "어디가 이해가 안 되는지 적어 주세요" });
+  const status = h("p", { class: "status", "aria-live": "polite" });
+  const send = h("button", { type: "button", class: "btn" }, "선생님께 질문 남기기");
+  send.addEventListener("click", () => {
+    const q = ta.value.trim();
+    if (!q) { status.textContent = "궁금한 부분을 먼저 적어 주세요."; ta.focus(); return; }
+    const all = store.get("questions", []); all.push({ at: new Date().toISOString(), problem: KEY, step: i + 1, question: q, status: "답변 대기" }); store.set("questions", all.slice(-30));
+    ta.value = ""; status.textContent = "선생님께 남겼어요. 답이 달리면 알려 드려요.";
+  });
+  const row = h("div", { class: "ask-row" }, send);
+  if (AI.on) {
+    const ai = h("button", { type: "button", class: "btn primary" }, "AI 선생님께 바로 묻기");
+    ai.addEventListener("click", async () => {
+      const q = ta.value.trim();
+      if (!q) { status.textContent = "궁금한 부분을 먼저 적어 주세요."; ta.focus(); return; }
+      ai.disabled = true; status.textContent = ""; ta.value = "";
+      const block = addBlock(art, "AI 선생님 답", "faqcard aicard");
+      block.append(h("p", { class: "asked" }, "질문: " + q));
+      scrollTo(block);
+      await aiAnswer(block, q, i + 1);
+      ai.disabled = false;
+    });
+    row.prepend(ai);
+  }
+  box.append(h("label", { class: "note", for: id }, AI.on ? "찾는 질문이 없으면 AI 선생님께 바로 물어보세요." : faq.length ? "찾는 질문이 없으면 선생님께 남겨 주세요." : "그래도 모르겠으면 선생님께 질문을 남겨 주세요."), ta, row, status);
+  ex.append(box);
+}
+function nextQuiz(art, i, delta) { const q = pickQuiz(i, delta); if (!q) return; runtime[i].used.add(q.key); showQuiz(art, i, q); }
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function showQuiz(art, i, Q) {
+  const rt = runtime[i], st = state.steps[i];
+  rt.quizOpen = true; rt.lastQuiz = Q;
+  const rec = { key: Q.key, lv: Q.lv, tries: 0, firstTry: null }; st.quizzes.push(rec);
+  const n = st.quizzes.length;
+  const block = addBlock(art, `미니퀴즈 ${n} · ${["", "쉬움", "보통", "어려움"][Q.lv] || ""}`, "quiz");
+  const ql = h("div", { class: "lines" }), opts = h("div", { class: "opts" }), fb = h("p", { class: "feedback", "aria-live": "polite" });
+  block.append(ql, opts, fb);
+  Q.q.forEach((ln, j) => ql.append(renderLine(ln, `q${Q.key}-${j}`).svg));
+  shuffle(Q.o.map((_, k) => k)).forEach(k => {
+    const b = h("button", { type: "button", class: "opt", "aria-label": "보기: " + plain(Q.o[k]) });
+    b.append(renderLine(Q.o[k], `o${Q.key}-${k}`).svg);
+    b.addEventListener("click", () => {
+      rec.tries++;
+      if (k === Q.a) { b.classList.add("right"); opts.querySelectorAll("button").forEach(x => x.disabled = true); rec.firstTry = rec.tries === 1; fb.className = "feedback ok"; fb.textContent = rec.firstTry ? "정답이에요! 더 풀어 보거나 다음 풀이로 넘어가세요." : "정답이에요! 비슷한 문제를 하나 더 풀어 보면 좋아요."; rt.quizOpen = false; renderActions(art, i); }
+      else { b.classList.add("wrong"); b.disabled = true; fb.className = "feedback no"; fb.textContent = "다시 생각해 보세요. " + Q.h; }
+    });
+    opts.append(b);
+  });
+  scrollTo(block); renderActions(art, i);
+}
+function renderFinal() {
+  current = -1; updateToc();
+  const art = stepCard("완료", "풀이 끝");
+  $("[data-replay]", art).remove(); $(".hint-tap", art).remove();
+  scrollTo(art);
+  const ans = P.answer.type === "choice" ? `정답 ${"①②③④⑤"[P.answer.value - 1]}` : null;
+  const lines = $(".lines.main", art);
+  if (ans) play(writeLines(lines, [`{b:${ans}}`], "fin"));
+  else lines.append(h("div", { class: "showans statement", html: "정답: " + tex(P.answer.show || P.answer.value) }));
+  const weak = new Set();
+  state.steps.forEach((s, i) => { if (s.helpLevel || s.faqViewed.length || s.quizzes.some(q => q.firstTry === false)) (P.steps[i].c || []).forEach(c => weak.add(c)); });
+  const log = store.get("log", []); log.push({ problem: KEY, at: new Date().toISOString(), startStep: state.startStep, weak: [...weak], steps: state.steps.map(s => ({ h: s.helpLevel, q: s.quizzes.length, f: s.faqViewed.length })) }); store.set("log", log.slice(-200));
+  const ex = $(".extra", art);
+  const tb = tipsBlock("fin" + P.n);
+  if (tb) { ex.append(tb.block); setTimeout(() => play(tb.items), 600); }
+  variantQuizzes(ex);
+  const A = $(".step-actions", art);
+  const k = I.findIndex(p => p.k === KEY), next = I[k + 1];
+  if (next) A.append(h("a", { class: "btn primary", href: `#${next.k}` }, `다음 문제 ${next.n}번 →`));
+  A.append(h("a", { class: "btn", href: "#" }, "목록으로"));
+}
+function openConcept(id) {
+  const c = C[id];
+  const ov = h("div", { class: "overlay" });
+  const close = () => { ov.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  const btn = h("button", { type: "button", class: "btn small", onclick: close }, "닫기");
+  const dr = h("div", { class: "drawer", role: "dialog", "aria-modal": "true", "aria-label": c.name }, h("div", { class: "drawer-head" }, h("h2", {}, `${c.name} · ${c.lv}`), btn));
+  ov.append(dr); document.body.append(ov);
+  document.addEventListener("keydown", onKey);
+  ov.addEventListener("click", e => { if (e.target === ov) close(); });
+  btn.focus();
+  const items = writeLines(linesBox(dr), c.l, `d${id}-`);
+  const more = h("button", { type: "button", class: "btn small" }, "더 쉽게 보기");
+  more.addEventListener("click", () => { more.remove(); const b = h("div", { class: "concept" }, h("div", { class: "label" }, "더 쉽게")); dr.append(b); play(writeLines(linesBox(b), c.e, `de${id}-`)); });
+  dr.append(more);
+  play(items);
+  if (!state.conceptsViewed.includes(id)) state.conceptsViewed.push(id);
+}
+
+/* =========================== 시작 =========================== */
+// 주소: index.html#p151, #isan1-03 (해시 방식이라 어떤 정적 호스팅에서도 서버 설정 없이 동작)
+//       #set=isan1 : 그 회차를 펼친 목록
+function route() {
+  skipAll(); current = -1;
+  const hs = decodeURIComponent(location.hash.slice(1));
+  const m = /^(p\d+|[a-z]+\d-\d\d)(?:\/(\d+|all))?$/.exec(hs);
+  const s = /^set=([a-z0-9]+)$/.exec(hs);
+  window.scrollTo(0, 0);
+  (m ? problemPage(m[1]).then(() => { if (m[2]) openDirect(m[2]); }) : listPage(s && s[1])).catch(e => { app.innerHTML = `<p class="note">불러오지 못했어요. (${esc(e.message)})</p>`; });
+}
+// #p151/2 : 2단계 바로 열기, #p151/all : 검수용(모든 단계·개념·퀴즈를 한 번에 펼침)
+function openDirect(arg) {
+  if (!P || !flow) return;
+  if (arg !== "all") { startAt(Math.min(P.steps.length, +arg) - 1); setTimeout(skipAll, 50); return; }
+  flow.innerHTML = "";
+  P.steps.forEach((s, i) => {
+    const art = stepCard(`풀이 ${i + 1} / ${P.steps.length}`, s.t), box = $(".lines.main", art);
+    writeLines(box, s.l, `s${P.n}-${i}-`);
+    if (s.g) box.append(figureNode(s.g, "g" + P.n + i, false).node);
+    if (s.x) writeLines(linesBox(addBlock(art, "자세한 설명")), s.x, `x${P.n}-${i}-`);
+    for (const id of s.c || []) {
+      const c = C[id]; if (!c) { addBlock(art, `개념 없음: ${id}`); continue; }
+      const b = addBlock(art, `개념 · ${c.name}`); writeLines(linesBox(b), c.l, "qa" + id); writeLines(linesBox(b), c.e, "qe" + id);
+      (c.qz || []).forEach((q, k) => { const qb = addBlock(art, `퀴즈 ${id} lv${q.lv} · 정답 ${q.a + 1}번 · ${q.h}`); writeLines(linesBox(qb), q.q, "qq" + id + k); writeLines(linesBox(qb), q.o.map((o, j) => `${j + 1}) ${o}`), "qo" + id + k); });
+    }
+  });
+  if (P.fast) (P.fast.steps || []).forEach((s, i) => {
+    const art = stepCard(`빠른풀이 ${i + 1} / ${P.fast.steps.length}${P.fast.name ? " · " + P.fast.name : ""}`, s.t), box = $(".lines.main", art);
+    writeLines(box, s.l, `fs${P.n}-${i}-`);
+    if (s.g) box.append(figureNode(s.g, "fg" + P.n + i, false).node);
+  });
+  (P.faq || []).forEach((f, n) => { const art = stepCard("꼬리 질문", f.q); writeLines($(".lines.main", art), f.a, `f${P.n}-${n}-`); const t = tipOf(f.tip); if (t) $(".extra", art).append(tipCard(t, "qa" + n).card); });
+  const tb = tipsBlock("qa"); if (tb) $(".extra", stepCard("쉽게 푸는 팁", "")).append(tb.block);
+  (P.qz || []).forEach((q, k) => { const art = stepCard(`변형 퀴즈 lv${q.lv}`, `정답 ${q.a + 1}번 · ${q.h}`); writeLines($(".lines.main", art), [...q.q, ...q.o.map((o, j) => `${j + 1}) ${o}`)], "vq" + k); });
+  const hs = Object.entries(P.hints || {});
+  if (hs.length) { const art = stepCard("오답 힌트", ""); hs.forEach(([k, v]) => $(".extra", art).append(h("p", { class: "note" }, `${k} → ${v.h} (${v.s}단계)`))); }
+}
+// 다른 페이지(풀이 고르기 등)에서 손글씨·수식·그래프 그리기만 빌려 쓸 때: window.MHW_EMBED = true 로 먼저 표시
+window.MHW = { tex, renderLine, writeLines, linesBox, figureNode, play, skipAll };
+if (!window.MHW_EMBED) { window.addEventListener("hashchange", route); route(); }
+})();
