@@ -17,7 +17,7 @@ const store = {
   get(k, d = null) { try { const v = localStorage.getItem("mhw-" + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem("mhw-" + k, JSON.stringify(v)); return true; } catch (e) { return false; } }
 };
-// 실험판: server.py 로 열었을 때만 'AI 선생님께 바로 묻기'가 켜짐 (홈페이지에 올린 정적 사이트에서는 꺼짐)
+// 실험판: server.py 로 열었을 때만 '선생님께 질문 남기기'에 claude -p 가 바로 답함 (홈페이지에 올린 정적 사이트에서는 저장만)
 const AI = { on: false, sid: {} };
 const AIREADY = location.protocol.startsWith("http")
   ? fetch("api/ping", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(j => (AI.on = !!(j && j.ok))).catch(() => false)
@@ -605,30 +605,41 @@ function faqCard() {
     list.append(b);
   });
   card.append(list, out);
-  if (!(P.faq || []).length) card.hidden = true;
+  // 질문 칸은 언제나 보임. 실험판이면 바로 답하고, 홈페이지에서는 기기에 남기기만 함
   AIREADY.then(ok => {
-    if (!ok) return;
     const ta = h("textarea", { id: "tq-all", maxlength: "300", placeholder: "이 문제에서 궁금한 것을 적어 주세요" });
     const status = h("p", { class: "status", "aria-live": "polite" });
-    const b = h("button", { type: "button", class: "btn primary" }, "AI 선생님께 바로 묻기");
-    b.addEventListener("click", async () => {
-      const q = ta.value.trim();
-      if (!q) { status.textContent = "궁금한 부분을 먼저 적어 주세요."; ta.focus(); return; }
-      b.disabled = true; status.textContent = ""; ta.value = "";
-      const block = h("div", { class: "block faqcard aicard" }, h("div", { class: "label" }, "AI 선생님 답"), h("p", { class: "asked" }, "질문: " + q));
-      out.prepend(block); scrollTo(block);
-      await aiAnswer(block, q, null);
-      b.disabled = false;
-    });
-    card.append(h("div", { class: "ask" }, h("label", { class: "note", for: "tq-all" }, (P.faq || []).length ? "목록에 없는 질문은 AI 선생님께 바로 물어보세요." : "궁금한 점은 AI 선생님께 바로 물어보세요."), ta, h("div", { class: "ask-row" }, b), status));
-    card.hidden = false;
+    const b = h("button", { type: "button", class: "btn primary" }, "선생님께 질문 남기기");
+    b.addEventListener("click", () => askTeacher(ta, b, status, null, q => { const block = h("div", { class: "block faqcard aicard" }, h("div", { class: "label" }, "선생님 답"), h("p", { class: "asked" }, "질문: " + q)); out.prepend(block); return block; }));
+    const has = (P.faq || []).length, tail = ok ? " 바로 답해 줘요." : "";
+    card.append(h("div", { class: "ask" }, h("label", { class: "note", for: "tq-all" }, (has ? "목록에 없는 질문은 선생님께 남겨 주세요." : "궁금한 점은 선생님께 남겨 주세요.") + tail), ta, h("div", { class: "ask-row" }, b), status));
   });
   return card;
 }
-// 실험판: 내 컴퓨터의 claude -p 로 답 받기 (같은 문제에서는 앞 대화를 이어서 기억)
-async function aiAnswer(block, q, step) {
+// '선생님께 질문 남기기': 질문을 기기에 남기고, 실험판이면 claude -p 답을 바로 손글씨로 보여 줌
+async function askTeacher(ta, btn, status, step, makeBlock) {
+  const q = ta.value.trim();
+  if (!q) { status.textContent = "궁금한 부분을 먼저 적어 주세요."; ta.focus(); return; }
+  const all = store.get("questions", []);
+  const rec = { at: new Date().toISOString(), problem: KEY, step, question: q, status: "답변 대기" };
+  all.push(rec); store.set("questions", all.slice(-30));
+  ta.value = "";
+  if (!AI.on) { status.textContent = "선생님께 남겼어요. 답이 달리면 알려 드려요."; return; }
+  btn.disabled = true; status.textContent = "선생님께 남겼어요. 바로 답을 쓰고 있어요.";
+  const block = makeBlock(q); scrollTo(block);
+  const ok = await aiAnswer(block, q, step, lines => {   // 답이 도착하는 즉시 기록 (손글씨 애니메이션을 기다리지 않음)
+    rec.status = "답변 완료"; rec.answer = lines;
+    const now = store.get("questions", []), k = now.findIndex(x => x.at === rec.at && x.question === q);
+    if (k >= 0) { now[k] = rec; store.set("questions", now); }
+    status.textContent = "답이 왔어요. 더 궁금하면 이어서 물어봐도 돼요.";
+    btn.disabled = false;
+  });
+  if (!ok) { status.textContent = "질문은 남겼지만 답을 받지 못했어요. 다시 눌러 주세요."; btn.disabled = false; }
+}
+// 실험판: 내 컴퓨터의 claude -p 로 답 받기 (같은 문제에서는 앞 대화를 이어서 기억). 성공하면 답 줄 배열을 돌려줌
+async function aiAnswer(block, q, step, onLines) {
   const key = KEY;
-  const wait = h("p", { class: "note aiwait" }, "AI 선생님이 답을 쓰는 중이에요…");
+  const wait = h("p", { class: "note aiwait" }, "선생님이 답을 쓰는 중이에요…");
   block.append(wait);
   try {
     const r = await fetch("api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, step, q, sid: AI.sid[key] || null }) });
@@ -636,13 +647,14 @@ async function aiAnswer(block, q, step) {
     wait.remove();
     if (!r.ok || !j.lines) { block.append(h("p", { class: "status" }, j.error || "답을 받지 못했어요. 다시 눌러 주세요.")); return false; }
     if (j.sid) AI.sid[key] = j.sid;
+    if (onLines) onLines(j.lines);
     let items;
     const seed = `ai${Date.now()}-`;
     try { items = writeLines(linesBox(block), j.lines, seed); }
-    catch (e) { block.append(h("p", { class: "statement" }, j.lines.join(" "))); return true; }
+    catch (e) { block.append(h("p", { class: "statement" }, j.lines.join(" "))); return j.lines; }
     if (j.graph) { try { const f = figureNode(j.graph, seed + "g", true); block.append(f.node); items.push({ type: "gap", dur: 200 }, ...f.items); } catch (e) {} }
     await play(items);
-    return true;
+    return j.lines;
   } catch (e) {
     wait.remove();
     block.append(h("p", { class: "status" }, "AI 서버에 연결하지 못했어요. server.py 창이 켜져 있는지 확인해 주세요."));
@@ -1027,29 +1039,11 @@ function ensureFaq(art, i) {
   const id = `tq-${i}`;
   const ta = h("textarea", { id, maxlength: "300", placeholder: "어디가 이해가 안 되는지 적어 주세요" });
   const status = h("p", { class: "status", "aria-live": "polite" });
-  const send = h("button", { type: "button", class: "btn" }, "선생님께 질문 남기기");
-  send.addEventListener("click", () => {
-    const q = ta.value.trim();
-    if (!q) { status.textContent = "궁금한 부분을 먼저 적어 주세요."; ta.focus(); return; }
-    const all = store.get("questions", []); all.push({ at: new Date().toISOString(), problem: KEY, step: i + 1, question: q, status: "답변 대기" }); store.set("questions", all.slice(-30));
-    ta.value = ""; status.textContent = "선생님께 남겼어요. 답이 달리면 알려 드려요.";
-  });
+  // 실험판(AI.on)에서는 남긴 질문에 claude -p 가 바로 답함. 홈페이지(정적)에서는 기기에 저장만.
+  const send = h("button", { type: "button", class: AI.on ? "btn primary" : "btn" }, "선생님께 질문 남기기");
+  send.addEventListener("click", () => askTeacher(ta, send, status, i + 1, q => { const b = addBlock(art, "선생님 답", "faqcard aicard"); b.append(h("p", { class: "asked" }, "질문: " + q)); return b; }));
   const row = h("div", { class: "ask-row" }, send);
-  if (AI.on) {
-    const ai = h("button", { type: "button", class: "btn primary" }, "AI 선생님께 바로 묻기");
-    ai.addEventListener("click", async () => {
-      const q = ta.value.trim();
-      if (!q) { status.textContent = "궁금한 부분을 먼저 적어 주세요."; ta.focus(); return; }
-      ai.disabled = true; status.textContent = ""; ta.value = "";
-      const block = addBlock(art, "AI 선생님 답", "faqcard aicard");
-      block.append(h("p", { class: "asked" }, "질문: " + q));
-      scrollTo(block);
-      await aiAnswer(block, q, i + 1);
-      ai.disabled = false;
-    });
-    row.prepend(ai);
-  }
-  box.append(h("label", { class: "note", for: id }, AI.on ? "찾는 질문이 없으면 AI 선생님께 바로 물어보세요." : faq.length ? "찾는 질문이 없으면 선생님께 남겨 주세요." : "그래도 모르겠으면 선생님께 질문을 남겨 주세요."), ta, row, status);
+  box.append(h("label", { class: "note", for: id }, AI.on ? "찾는 질문이 없으면 선생님께 질문을 남겨 주세요. 바로 답해 줘요." : faq.length ? "찾는 질문이 없으면 선생님께 남겨 주세요." : "그래도 모르겠으면 선생님께 질문을 남겨 주세요."), ta, row, status);
   ex.append(box);
 }
 function nextQuiz(art, i, delta) { const q = pickQuiz(i, delta); if (!q) return; runtime[i].used.add(q.key); showQuiz(art, i, q); }
