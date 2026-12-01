@@ -907,7 +907,7 @@ function setupPhoto(pane) {
 function buildToc(list) {
   P.steps.forEach((s, i) => {
     const b = h("button", { type: "button", class: "sp", role: "listitem", "data-i": i, onclick: () => startAt(i), "aria-label": `${i + 1}단계 ${s.t}` },
-      h("span", { class: "n" }, `${i + 1}`), h("span", { class: "t" }, s.t));
+      h("span", { class: "n" }, `${i + 1}`), h("span", { class: "t" }, handText(s.t)));
     list.append(b);
   });
   updateToc();
@@ -925,26 +925,37 @@ function startAt(i, opt = {}) {
   skipAll();
   const fin = arts[P.steps.length], from = current === -1 && fin && !fin.hidden ? P.steps.length : current;
   if (state.startStep === null && !opt.quiet) state.startStep = i + 1;
+  const snap = opt.quiet ? null : snapPage();
   arts.forEach(a => { if (a) a.hidden = true; });
-  if (arts[i]) { arts[i].hidden = false; current = i; updateToc(); turnPage(arts[i], i - from); scrollTo($(".stepbar")); renderActions(arts[i], i); return; }
-  renderStep(i, opt, i - from);
+  if (arts[i]) { arts[i].hidden = false; current = i; updateToc(); curlAway(snap, i - from); scrollTo($(".stepbar")); renderActions(arts[i], i); return; }
+  renderStep(i, opt, i - from, snap);
 }
-// 종이 넘기는 효과: 앞으로 가면 왼쪽을 축으로, 뒤로 가면 오른쪽을 축으로 넘어옴
-function turnPage(art, dir) {
-  if (RM || !dir) return;
-  art.classList.remove("turn-f", "turn-b"); void art.offsetWidth;
-  art.classList.add(dir > 0 ? "turn-f" : "turn-b");
-  const done = () => art.classList.remove("turn-f", "turn-b");
-  art.addEventListener("animationend", done, { once: true });
-  setTimeout(done, 900);   // 애니메이션이 멈춰 있는 화면(백그라운드 등)에서도 카드가 기울어진 채 남지 않게
+// 웹소설처럼 책장 넘기기: 지금 페이지를 복사해 위에 덮고, 오른쪽 아래 모서리부터 위로 말려 올라가며 새 페이지가 드러남
+// (뒤로 갈 때는 왼쪽 아래 모서리부터)
+function snapPage() {
+  const cur = arts.find(a => a && !a.hidden);
+  if (RM || !cur) return null;
+  const c = cur.cloneNode(true);
+  c.querySelectorAll("[id]").forEach(e => e.removeAttribute("id"));
+  c.style.height = cur.offsetHeight + "px";
+  return c;
+}
+function curlAway(snap, dir) {
+  if (!snap || !dir || !flow) return;
+  const back = h("div", { class: "back" });
+  const wrap = h("div", { class: "curl " + (dir > 0 ? "curl-f" : "curl-b"), "aria-hidden": "true", style: `height:${snap.style.height}` }, snap, h("div", { class: "flapwrap" }, back));
+  flow.prepend(wrap);
+  const done = () => wrap.remove();
+  snap.addEventListener("animationend", done, { once: true });
+  setTimeout(done, 1100);   // 애니메이션이 멈춘 화면에서도 덮개가 남지 않게
 }
 function stepCard(tag, title) {
   const art = h("article", { class: "card sheet", html: `<div class="step-head"><div><div class="step-tag"></div><div class="step-title"></div></div><button class="btn small" type="button" data-replay>다시 쓰기</button></div><div class="lines main" title="누르면 바로 끝까지 보여요"></div><div class="hint-tap">손글씨를 누르면 바로 끝까지 보여요</div><div class="extra"></div><div class="actions step-actions"></div>` });
-  $(".step-tag", art).textContent = tag; $(".step-title", art).textContent = title;
+  $(".step-tag", art).textContent = tag; $(".step-title", art).textContent = handText(title);
   flow.append(art); return art;
 }
 function addBlock(art, label, cls = "") { const ex = $(".extra", art), b = h("div", { class: "block " + cls }, h("div", { class: "label" }, label)); ex.insertBefore(b, $(".ask", ex)); return b; }
-function renderStep(i, opt = {}, dir = 1) {
+function renderStep(i, opt = {}, dir = 1, snap = null) {
   const S = P.steps[i], rt = runtime[i];
   current = i; state.steps[i].seen = true; updateToc();
   const art = stepCard(`풀이 ${i + 1} / ${P.steps.length}`, S.t), box = $(".lines.main", art);
@@ -952,7 +963,7 @@ function renderStep(i, opt = {}, dir = 1) {
   const write = () => { box.innerHTML = ""; const items = writeLines(box, S.l, `s${P.n}-${i}-`); if (S.g) { const f = figureNode(S.g, "g" + P.n + i, true); box.append(f.node); items.push(...f.items); } return play(items); };
   box.addEventListener("click", skipAll);
   $("[data-replay]", art).addEventListener("click", () => { skipAll(); write(); });
-  if (!opt.quiet) { turnPage(art, dir); scrollTo($(".stepbar")); }
+  if (!opt.quiet) { curlAway(snap, dir); scrollTo($(".stepbar")); }
   rt.busy = true; renderActions(art, i);
   write().then(() => { rt.busy = false; renderActions(art, i); });
 }
@@ -985,7 +996,17 @@ function renderActions(art, i) {
   btn(last ? "이해했어요 · 마무리" : "이해했어요 · 다음 단계", "primary", () => finishStep(art, i));
   btn(st.dunno ? "또 모르겠어요" : "잘 모르겠어요", "", () => openPicker(art, i));
   if (!rt.quizOpen) { const nb = nextQuizButton(i); if (nb) btn(nb[0], "", () => nextQuiz(art, i, nb[1])); }
+  if (P.steps[i].kn && !st.knSeen && tipOf(P.steps[i].kn)) btn("💡 알면 좋은 내용", "small know", () => showKnow(art, i));
   if (i > 0) btn("← 이전 단계", "small ghost", () => startAt(i - 1));
+}
+// 교과서에는 없지만 알면 이 단계가 훨씬 잘 보이는 내용 (steps[].kn → tipx 또는 공유 팁)
+async function showKnow(art, i) {
+  const st = state.steps[i], rt = runtime[i], t = tipOf(P.steps[i].kn);
+  st.knSeen = true; rt.busy = true; renderActions(art, i);
+  const block = addBlock(art, "알면 좋은 내용 · 교과서 밖", "know");
+  const c = tipCard(t, `kn${P.n}-${i}`); block.append(c.card);
+  scrollTo(block); await play(c.items);
+  rt.busy = false; renderActions(art, i);
 }
 function finishStep(art, i) {
   state.steps[i].understood = true; updateToc();
@@ -1184,11 +1205,12 @@ function showQuiz(art, i, Q) {
 }
 function renderFinal() {
   skipAll(); current = -1; updateToc();
+  const snap = snapPage();
   arts.forEach(a => { if (a) a.hidden = true; });
-  const done = arts[P.steps.length]; if (done) { done.hidden = false; turnPage(done, 1); scrollTo($(".stepbar")); return; }
+  const done = arts[P.steps.length]; if (done) { done.hidden = false; curlAway(snap, 1); scrollTo($(".stepbar")); return; }
   const art = stepCard("완료", "풀이 끝"); arts[P.steps.length] = art;
   $("[data-replay]", art).remove(); $(".hint-tap", art).remove();
-  turnPage(art, 1); scrollTo($(".stepbar"));
+  curlAway(snap, 1); scrollTo($(".stepbar"));
   const ans = P.answer.type === "choice" ? `정답 ${"①②③④⑤"[P.answer.value - 1]}` : null;
   const lines = $(".lines.main", art);
   if (ans) play(writeLines(lines, [`{b:${ans}}`], "fin"));
