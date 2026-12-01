@@ -726,7 +726,7 @@ function solveCard() {
   setTimeout(renderSubs, 0);
   return card;
 }
-function setResult(node) { const r = $("#solveResult"); r.innerHTML = ""; r.append(node); scrollTo(node); }
+function setResult(node, el) { const r = el || $("#solveResult"); r.innerHTML = ""; r.append(node); scrollTo(node); }
 // 오답 힌트의 단계 번호는 기본풀이 기준
 function gotoStepBtn(n, prefix = "") { const S = (P._base || P.steps)[n - 1]; if (!S) return null; return h("button", { type: "button", class: "btn small goto", onclick: () => { setMode("base"); showTab("steps"); startAt(n - 1); } }, `${prefix}${n}단계 '${S.t}' 풀이 보기`); }
 function record(st) { const old = statusOf(KEY); if (old && old.st === "ok" && st !== "ok") return; store.set("rec-" + KEY, { st, at: new Date().toISOString() }); }
@@ -749,7 +749,7 @@ function wrongResult(value) {
 }
 function rightResult() {
   const block = h("div", { class: "block" }, h("p", { class: "verdict correct" }, "정답이에요!"),
-    h("p", { class: "summary" }, "풀이 과정도 맞는지 궁금하면 '풀이 쓰기'나 '사진으로 내기'로 선생님께 제출해 보세요."));
+    h("p", { class: "summary" }, "풀이 과정도 맞는지 궁금하면 '사진으로 내기'로 선생님께 제출해 보세요."));
   afterSolved(block);
   return block;
 }
@@ -759,8 +759,9 @@ function afterSolved(parent) {
   if (tb) { parent.append(tb.block); setTimeout(() => play(tb.items), 300); }
   variantQuizzes(parent);
 }
-function buildAnswer(pane) {
-  const A = P.answer;
+// opt.result: 결과를 보여 줄 곳(없으면 아래 공용 칸), opt.onResult(ok): 채점 결과 알림, opt.compact: 안내 문구 줄이기
+function buildAnswer(pane, opt = {}) {
+  const A = P.answer, done = ok => opt.onResult && opt.onResult(ok);
   if (A.type === "choice") {
     const pick = h("div", { class: "pick", role: "group", "aria-label": "답 고르기" });
     let chosen = null;
@@ -776,7 +777,7 @@ function buildAnswer(pane) {
       pick.querySelectorAll("button")[chosen - 1].classList.add(ok ? "ok" : "no");
       state.answerChecks.push({ at: new Date().toISOString(), value: chosen, ok }); solveDone(ok);
       record(ok ? "ok" : "no");
-      setResult(ok ? rightResult() : wrongResult(chosen));
+      setResult(ok ? rightResult() : wrongResult(chosen), opt.result); done(ok);
     });
     pane.append(pick, h("div", { class: "ask-row" }, go));
   } else if (A.type === "num") {
@@ -795,19 +796,19 @@ function buildAnswer(pane) {
       state.answerChecks.push({ at: new Date().toISOString(), value: inp.value, ok }); solveDone(ok);
       record(ok ? "ok" : "no");
       const key = Object.keys(P.hints || {}).find(k => Math.abs(parseNum(k) - v) < 1e-9);
-      setResult(ok ? rightResult() : wrongResult(key ?? "_"));
+      setResult(ok ? rightResult() : wrongResult(key ?? "_"), opt.result); done(ok);
     });
     pane.append(form, note);
   } else {
-    pane.append(h("p", { class: "note" }, P.type === "proof" ? "증명은 '풀이 쓰기'나 '사진으로 내기'로 제출하면 선생님이 확인해 줘요. 아래에서 모범 답안을 볼 수도 있어요." : "이 문제는 답이 식이나 문장이라, 답을 확인하고 스스로 맞았는지 표시해요."));
+    if (!opt.compact) pane.append(h("p", { class: "note" }, P.type === "proof" ? "증명은 '풀이 쓰기'나 '사진으로 내기'로 제출하면 선생님이 확인해 줘요. 아래에서 모범 답안을 볼 수도 있어요." : "이 문제는 답이 식이나 문장이라, 답을 확인하고 스스로 맞았는지 표시해요."));
     const show = h("button", { type: "button", class: "btn primary" }, "정답 확인하기");
     show.addEventListener("click", () => {
       show.disabled = true;
       const block = h("div", { class: "block" }, h("div", { class: "showans statement", html: "정답: " + tex(A.show) }));
       const row = h("div", { class: "ask-row" });
-      const mark = ok => { state.answerChecks.push({ at: new Date().toISOString(), self: true, ok }); solveDone(ok); record(ok ? "ok" : "no"); row.innerHTML = ""; row.append(h("p", { class: "summary" }, ok ? "잘했어요! 풀이도 확인해 보세요." : "풀이 단계를 처음부터 보며 다시 풀어 보세요."), ok ? null : gotoStepBtn(1)); if (ok) afterSolved(block); };
+      const mark = ok => { state.answerChecks.push({ at: new Date().toISOString(), self: true, ok }); solveDone(ok); record(ok ? "ok" : "no"); row.innerHTML = ""; row.append(h("p", { class: "summary" }, ok ? "잘했어요! 풀이도 확인해 보세요." : "풀이 단계를 처음부터 보며 다시 풀어 보세요."), ok ? null : gotoStepBtn(1)); if (ok) afterSolved(block); done(ok); };
       row.append(h("button", { type: "button", class: "btn", onclick: () => mark(true) }, "맞았어요"), h("button", { type: "button", class: "btn", onclick: () => mark(false) }, "틀렸어요"));
-      block.append(row); setResult(block);
+      block.append(row); setResult(block, opt.result);
     });
     pane.append(h("div", { class: "ask-row" }, show));
   }
@@ -840,10 +841,10 @@ function setupPad(pane) {
       <button class="btn small" type="button" data-undo>되돌리기</button>
       <button class="btn small" type="button" data-clear>모두 지우기</button></div>
     <div class="pad-wrap notebook"><canvas class="pad" aria-label="풀이를 쓰는 칸"></canvas><p class="pad-empty">여기에 펜이나 손가락으로 풀이를 써 주세요</p></div>
-    <p class="note" data-info>획은 그림이 아니라 좌표로 저장돼요.</p>
-    <div class="ask-row"><button class="btn primary" type="button" data-send>선생님께 제출</button></div>
-    <p class="status" aria-live="polite"></p>`;
-  const wrap = $(".pad-wrap", pane), cv = $("canvas", wrap), ctx = cv.getContext("2d"), empty = $(".pad-empty", wrap), info = $("[data-info]", pane), status = $(".status", pane);
+    <div class="ask-row pad-grow"><button class="btn small" type="button" data-grow>⬇ 풀이칸 넓히기</button><p class="note" data-info></p></div>
+    <div class="pen-ans"><div class="label">정답 적기</div><div data-ans></div></div>
+    <div data-res aria-live="polite"></div>`;
+  const wrap = $(".pad-wrap", pane), cv = $("canvas", wrap), ctx = cv.getContext("2d"), empty = $(".pad-empty", wrap), info = $("[data-info]", pane);
   const VAR = { k: "--ink", r: "--red", b: "--blue" }, FALLBACK = { k: "#1c2540", r: "#cf3f37", b: "#2860c4" };
   const strokes = [], undo = [];
   let cur = null, color = "k", eraser = false, penSeen = false, dpr = 1, palette = { ...FALLBACK };
@@ -851,7 +852,7 @@ function setupPad(pane) {
   const readPalette = () => { const cs = getComputedStyle(document.documentElement); for (const k in VAR) palette[k] = cs.getPropertyValue(VAR[k]).trim() || FALLBACK[k]; };
   const seg = (c, a, b, col) => { c.strokeStyle = col; c.lineWidth = width((a[2] + b[2]) / 2); c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); };
   function drawStroke(c, s, map) { const p = s.pts, col = map[s.c]; c.lineCap = "round"; c.lineJoin = "round"; if (p.length === 1) { c.fillStyle = col; c.beginPath(); c.arc(p[0][0], p[0][1], width(p[0][2]) / 2, 0, 7); c.fill(); return; } for (let i = 1; i < p.length; i++) seg(c, p[i - 1], p[i], col); }
-  const updateInfo = () => { empty.hidden = strokes.length > 0; info.textContent = strokes.length ? `획 ${strokes.length}개 · 저장 크기 ${fmt(bytes(strokes))} (그림이 아니라 좌표로 저장돼요)` : "획은 그림이 아니라 좌표로 저장돼요."; };
+  const updateInfo = () => { empty.hidden = strokes.length > 0; info.textContent = strokes.length ? `획 ${strokes.length}개` : ""; };
   function redraw() { readPalette(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); strokes.forEach(s => drawStroke(ctx, s, palette)); updateInfo(); }
   function resize() { const r = cv.getBoundingClientRect(); if (!r.width) return; dpr = window.devicePixelRatio || 1; cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); redraw(); }
   new ResizeObserver(resize).observe(wrap);
@@ -881,10 +882,10 @@ function setupPad(pane) {
   er.addEventListener("click", () => setEraser(!eraser));
   $("[data-undo]", pane).addEventListener("click", () => { const a = undo.pop(); if (!a) return; if (a.add) { const i = strokes.lastIndexOf(a.add); if (i >= 0) strokes.splice(i, 1); } else a.removed.slice().reverse().forEach(({ s, i }) => strokes.splice(Math.min(i, strokes.length), 0, s)); redraw(); });
   $("[data-clear]", pane).addEventListener("click", () => { if (!strokes.length) return; undo.push({ removed: strokes.map((s, i) => ({ s, i })).reverse() }); strokes.length = 0; redraw(); });
-  $("[data-send]", pane).addEventListener("click", () => {
-    if (!strokes.length) { status.textContent = "먼저 풀이를 써 주세요."; return; }
-    const r = cv.getBoundingClientRect(), data = { w: Math.round(r.width), h: Math.round(r.height), strokes: JSON.parse(JSON.stringify(strokes)) };
-    submitSolution("pen", JSON.stringify(data), bytes(data), status);
+  // 풀이가 길면 칸을 아래로 넓힘 (쓴 획은 그대로)
+  $("[data-grow]", pane).addEventListener("click", () => {
+    wrap.style.height = Math.min(wrap.offsetHeight + 320, 3000) + "px";
+    setTimeout(() => { resize(); wrap.scrollIntoView({ behavior: RM ? "auto" : "smooth", block: "end" }); }, 300);   // 넓어진 만큼 그리는 판도 바로 맞춤
   });
   // 틀린 풀이 확인용 사진: 흰 바탕에 획만, 글씨가 있는 곳만 잘라서 2배 크기로
   function snapshot() {
@@ -898,7 +899,9 @@ function setupPad(pane) {
     strokes.forEach(s => drawStroke(g, s, FALLBACK));
     return { url: c.toDataURL("image/png") };
   }
-  checkBox(pane, async () => snapshot());
+  // 풀이 아래 정답 칸 → 틀렸을 때만 '틀린 풀이 확인하기'(실험판 AI)가 나옴
+  const chk = checkBox(pane, async () => snapshot(), { gated: true });
+  buildAnswer($("[data-ans]", pane), { result: $("[data-res]", pane), compact: true, onResult: ok => chk.open(!ok) });
   return { resize };
 }
 // 사진: 긴 변 1280px, JPEG 0.72 로 줄여서 저장 (휴대폰 원본 3~10MB → 보통 100~250KB)
@@ -935,12 +938,15 @@ function setupPhoto(pane) {
   checkBox(pane, async () => photo ? { url: await toDataURL(photo.blob) } : null);
 }
 // ---------- 틀린 풀이 확인 (실험판: Sonnet 이 손풀이 사진에서 틀린 곳을 찾아 빨갛게 표시) ----------
-function checkBox(pane, getShot) {
-  const btn = h("button", { type: "button", class: "btn chk-btn" }, "🔍 틀린 풀이 확인");
+function checkBox(pane, getShot, opt = {}) {
+  const btn = h("button", { type: "button", class: "btn chk-btn" }, opt.gated ? "🔍 틀린 풀이 확인하기" : "🔍 틀린 풀이 확인");
   const status = h("p", { class: "status", "aria-live": "polite" }), res = h("div", { class: "chk-res", "aria-live": "polite" });
   const wrap = h("div", { class: "chk", hidden: "" }, h("div", { class: "ask-row" }, btn), status, res);
   pane.append(wrap);
-  AIREADY.then(ok => { wrap.hidden = !ok; });   // AI 서버(실험판)에서만 보임
+  let ai = false, gate = !opt.gated;
+  const sync = () => { wrap.hidden = !(ai && gate); };
+  AIREADY.then(ok => { ai = ok; sync(); });   // AI 서버(실험판)에서만 보임
+  if (opt.gated) wrap.prepend(h("p", { class: "note" }, "답이 틀렸어요. AI가 내 풀이에서 틀린 곳을 찾아 표시해 줘요."));
   btn.addEventListener("click", async () => {
     let shot = null; try { shot = await getShot(); } catch (e) {}
     if (!shot) { status.textContent = "먼저 풀이를 쓰거나 사진을 골라 주세요."; return; }
@@ -962,6 +968,8 @@ function checkBox(pane, getShot) {
       res.append(h("p", { class: "status" }, "AI 서버에 연결하지 못했어요. server.py 창이 켜져 있는지 확인해 주세요."));
     } finally { btn.disabled = false; }
   });
+  // gated: 정답을 틀렸을 때만 열림. 다시 맞히면 닫고 결과도 지움
+  return { open(v) { gate = !opt.gated || v; if (!gate) { res.innerHTML = ""; status.textContent = ""; } sync(); } };
 }
 // 비용 절약: 사진 토큰은 넓이에 비례 → 긴 변 1100px 로 줄여 보냄 (글씨는 충분히 읽힘)
 const CHECK_MAX = 1100, CHECK_DAILY = 10;   // 문제당 하루 확인 횟수 (같은 사진 다시 누르기는 서버가 저장해 둔 결과라 세지 않음)
@@ -1007,7 +1015,8 @@ function showCheck(res, url, j) {
     if (e.box) {
       const [x0, y0, x1, y1] = e.box;
       box = h("button", { type: "button", class: "chk-box", style: `left:${x0}%;top:${y0}%;width:${x1 - x0}%;height:${y1 - y0}%`, "aria-label": `틀린 곳 ${k + 1}: ${e.what}`, onclick: () => open(k) }, h("span", { class: "chk-n" }, String(k + 1)));
-      pop.setAttribute("style", y1 <= 62 ? `top:calc(${y1}% + 6px)` : `bottom:calc(${100 - y0}% + 6px)`);   // 가로는 사진 폭에 맞춤 (CSS)
+      // 네모 아래 → (아래가 좁으면) 네모 위 → (네모가 사진 대부분이면) 사진 아래. 가로는 사진 폭에 맞춤 (CSS)
+      pop.setAttribute("style", y1 <= 62 ? `top:calc(${y1}% + 6px)` : y0 >= 38 ? `bottom:calc(${100 - y0}% + 6px)` : "top:calc(100% + 6px)");
       stage.append(box, pop);
     } else res.append(pop);   // 위치를 못 받으면 사진 아래에
     pops.push({ pop, box, items, played: false });

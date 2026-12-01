@@ -342,3 +342,9 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,a:focus-visible,
 .chk-pop .lines{overflow:visible}
 .chk-pop svg.hw{max-width:100%}
 .chk-item{display:inline}
+/* 풀이 쓰기: 넓히기 + 정답 칸 */
+.pad-wrap{transition:height .25s ease-out}
+.pad-grow{justify-content:space-between}
+.pad-grow .note{margin:0}
+.pen-ans{display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px dashed var(--line)}
+.pen-ans>.label{color:var(--accent)}
