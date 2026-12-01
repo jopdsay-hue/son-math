@@ -831,6 +831,36 @@ function renderSubs() {
   all.slice().reverse().forEach(s => { const d = new Date(s.at); ul.append(h("li", {}, h("span", {}, `${d.getMonth() + 1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} · ${s.mode === "pen" ? "손풀이" : "사진"} · ${fmt(s.size)}`), h("span", { class: "badge" }, s.status))); });
   box.append(h("div", { class: "block" }, h("div", { class: "label" }, "제출한 풀이"), ul));
 }
+// 손글씨 다듬기 (AI 없음): 떨림을 펴고(이동 평균), 거의 곧은 획은 반듯한 선으로, 거의 가로·세로면 수평·수직으로.
+// 점 하나·짧은 획(점, 짧은 꺾임)은 그대로 두어 글자 모양이 바뀌지 않게
+function tidyStroke(pts) {
+  if (pts.length < 3) return pts;
+  const [ax, ay] = pts[0], [bx, by] = pts[pts.length - 1], L = Math.hypot(bx - ax, by - ay);
+  let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  const avgP = pts.reduce((t, p) => t + p[2], 0) / pts.length;
+  // 1) 거의 곧은 선: 처음~끝 직선에서 가장 먼 점이 길이의 10%(최소 3.2px) 안쪽이고, 획 길이가 직선 길이의 1.3배 이하
+  if (L > 14) {
+    let dmax = 0; for (const [x, y] of pts) dmax = Math.max(dmax, Math.abs((by - ay) * x - (bx - ax) * y + bx * ay - by * ax) / L);
+    if (dmax < Math.max(3.2, L * 0.1) && len < L * 1.3) {
+      const ang = Math.atan2(by - ay, bx - ax) * 180 / Math.PI, a = ((ang % 180) + 180) % 180;
+      let p0 = [ax, ay], p1 = [bx, by];
+      if (a < 8 || a > 172) { const y = (ay + by) / 2; p0 = [ax, y]; p1 = [bx, y]; }            // 가로선 (=, 분수 막대, −)
+      else if (Math.abs(a - 90) < 8) { const x = (ax + bx) / 2; p0 = [x, ay]; p1 = [x, by]; }    // 세로선
+      const n = Math.max(2, Math.round(L / 6)), out = [];
+      for (let i = 0; i <= n; i++) out.push([+(p0[0] + (p1[0] - p0[0]) * i / n).toFixed(1), +(p0[1] + (p1[1] - p0[1]) * i / n).toFixed(1), avgP]);
+      return out;
+    }
+  }
+  if (len < 10) return pts;
+  // 2) 떨림 펴기: 끝점은 그대로 두고 가운데 점들만 이웃과 평균 (세 번)
+  let q = pts.map(p => p.slice());
+  for (let k = 0; k < 3; k++) {
+    const r = q.map(p => p.slice());
+    for (let i = 1; i < q.length - 1; i++) { r[i][0] = (q[i - 1][0] + 2 * q[i][0] + q[i + 1][0]) / 4; r[i][1] = (q[i - 1][1] + 2 * q[i][1] + q[i + 1][1]) / 4; }
+    q = r;
+  }
+  return q.map(p => [+p[0].toFixed(1), +p[1].toFixed(1), (p[2] + avgP) / 2]);   // 굵기도 고르게
+}
 let pad = null;
 function setupPad(pane) {
   pane.innerHTML = `<div class="pen-tools">
@@ -839,10 +869,10 @@ function setupPad(pane) {
       <button class="swatch" type="button" data-color="b" aria-label="파랑 펜" aria-pressed="false" style="background:var(--blue)"></button>
       <button class="btn small" type="button" data-eraser aria-pressed="false">지우개</button>
       <button class="btn small" type="button" data-undo>되돌리기</button>
-      <button class="btn small" type="button" data-clear>모두 지우기</button></div>
+      <button class="btn small" type="button" data-clear>모두 지우기</button>
+      <button class="btn small neat-btn" type="button" data-neat aria-pressed="true" title="쓰다가 잠깐 멈추면 떨린 선을 매끄럽게, 거의 곧은 선은 반듯하게 다듬어요">✨ 글씨 다듬기</button></div>
     <div class="pad-wrap notebook"><canvas class="pad" aria-label="풀이를 쓰는 칸"></canvas><p class="pad-empty">여기에 펜이나 손가락으로 풀이를 써 주세요</p></div>
-    <div class="ask-row pad-grow"><button class="btn small" type="button" data-grow>⬇ 풀이칸 넓히기</button><button class="btn small" type="button" data-kb aria-expanded="false">⌨ 키보드</button><p class="note" data-info></p></div>
-    <div class="kb-area" hidden><label class="note" for="type-sol">키보드로 쓴 풀이 (손글씨와 함께 확인돼요)</label><textarea id="type-sol" class="type-sol" rows="4" spellcheck="false" autocomplete="off" placeholder="예) f(x) = 2x + 1/3"></textarea><div data-kbd></div></div>
+    <div class="ask-row pad-grow"><button class="btn small" type="button" data-grow>⬇ 풀이칸 넓히기</button><p class="note" data-info></p></div>
     <div class="pen-ans"><div class="label">정답 적기</div><div data-ans></div></div>
     <div data-res aria-live="polite"></div>`;
   const wrap = $(".pad-wrap", pane), cv = $("canvas", wrap), ctx = cv.getContext("2d"), empty = $(".pad-empty", wrap), info = $("[data-info]", pane);
@@ -868,6 +898,7 @@ function setupPad(pane) {
     e.preventDefault(); cv.setPointerCapture(e.pointerId);
     const pt = pos(e);
     if (eraser) { cur = { id: e.pointerId, removed: [] }; eraseAt(pt); return; }
+    clearTimeout(neatTimer);
     cur = { id: e.pointerId, s: { c: color, pts: [pt] } }; strokes.push(cur.s); drawStroke(ctx, cur.s, palette); updateInfo();
   });
   cv.addEventListener("pointermove", e => {
@@ -875,7 +906,22 @@ function setupPad(pane) {
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
     for (const ev of (evs.length ? evs : [e])) { const pt = pos(ev); if (!cur.s) { eraseAt(pt); continue; } const last = cur.s.pts[cur.s.pts.length - 1]; if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) < 1) continue; cur.s.pts.push(pt); seg(ctx, last, pt, palette[cur.s.c]); }
   });
-  const end = e => { if (!cur || e.pointerId !== cur.id) return; if (cur.s) undo.push({ add: cur.s }); else if (cur.removed.length) undo.push({ removed: cur.removed }); cur = null; updateInfo(); };
+  // ✨ 글씨 다듬기 (AI 없이): 쓰다가 0.6초 멈추면 새로 쓴 획들을 다듬음. 끄면 원래 획으로 되돌림
+  let neat = store.get("neat", true), neatTimer = 0;
+  const neatBtn = $("[data-neat]", pane);
+  const syncNeat = () => { neatBtn.setAttribute("aria-pressed", neat); neatBtn.textContent = neat ? "✨ 글씨 다듬기 켜짐" : "✨ 글씨 다듬기 꺼짐"; };
+  const tidyAll = () => { let ch = false; strokes.forEach(s => { if (!s.raw) { s.raw = s.pts; s.pts = tidyStroke(s.pts); ch = true; } }); if (ch) redraw(); };
+  neatBtn.addEventListener("click", () => {
+    neat = !neat; store.set("neat", neat); syncNeat();
+    if (neat) tidyAll(); else { strokes.forEach(s => { if (s.raw) { s.pts = s.raw; delete s.raw; } }); redraw(); }
+  });
+  syncNeat();
+  const end = e => {
+    if (!cur || e.pointerId !== cur.id) return;
+    if (cur.s) undo.push({ add: cur.s }); else if (cur.removed.length) undo.push({ removed: cur.removed });
+    cur = null; updateInfo();
+    clearTimeout(neatTimer); if (neat) neatTimer = setTimeout(() => { if (!cur) tidyAll(); }, 600);
+  };
   cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
   const sw = pane.querySelectorAll(".swatch"), er = $("[data-eraser]", pane);
   const setEraser = on => { eraser = on; er.setAttribute("aria-pressed", on); };
@@ -883,14 +929,6 @@ function setupPad(pane) {
   er.addEventListener("click", () => setEraser(!eraser));
   $("[data-undo]", pane).addEventListener("click", () => { const a = undo.pop(); if (!a) return; if (a.add) { const i = strokes.lastIndexOf(a.add); if (i >= 0) strokes.splice(i, 1); } else a.removed.slice().reverse().forEach(({ s, i }) => strokes.splice(Math.min(i, strokes.length), 0, s)); redraw(); });
   $("[data-clear]", pane).addEventListener("click", () => { if (!strokes.length) return; undo.push({ removed: strokes.map((s, i) => ({ s, i })).reverse() }); strokes.length = 0; redraw(); });
-  // 키보드: 누르면 타자 풀이 칸 + 수학 키보드가 열림
-  const kbArea = $(".kb-area", pane), typed = $(".type-sol", pane), kbBtn = $("[data-kb]", pane);
-  $("[data-kbd]", pane).append(mathKeyboard(typed));
-  kbBtn.addEventListener("click", () => {
-    const on = kbArea.hidden; kbArea.hidden = !on; kbBtn.setAttribute("aria-expanded", on);
-    typed.setAttribute("inputmode", on ? "none" : "text");   // 화면 키보드를 쓰는 동안 휴대폰 자판은 안 뜨게
-    if (on) { typed.focus({ preventScroll: true }); kbArea.scrollIntoView({ behavior: RM ? "auto" : "smooth", block: "nearest" }); }
-  });
   // 풀이가 길면 칸을 아래로 넓힘 (쓴 획은 그대로)
   $("[data-grow]", pane).addEventListener("click", () => {
     wrap.style.height = Math.min(wrap.offsetHeight + 320, 3000) + "px";
@@ -898,69 +936,20 @@ function setupPad(pane) {
   });
   // 틀린 풀이 확인용 사진: 흰 바탕에 획만, 글씨가 있는 곳만 잘라서 2배 크기로
   function snapshot() {
-    const text = typed.value.replace(/\s+$/, ""), lines = text ? text.split("\n") : [];
-    if (!strokes.length && !lines.length) return null;
-    const pad = 24, sc = 2, LH = 30, FONT = '20px "IBM Plex Sans KR", "Malgun Gothic", sans-serif';
-    let x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-    if (strokes.length) {
-      const pts = strokes.flatMap(s => s.pts);
-      x0 = Math.max(0, Math.min(...pts.map(p => p[0])) - pad); y0 = Math.max(0, Math.min(...pts.map(p => p[1])) - pad);
-      x1 = Math.max(...pts.map(p => p[0])) + pad; y1 = Math.max(...pts.map(p => p[1])) + pad;
-    }
-    const m = document.createElement("canvas").getContext("2d"); m.font = FONT;
-    const tw = lines.length ? Math.max(...lines.map(l => m.measureText(l).width)) + pad * 2 : 0, th = lines.length ? lines.length * LH + pad : 0;
-    const W = Math.max(x1 - x0, tw, 200), H = (y1 - y0) + th;
-    const c = document.createElement("canvas"); c.width = Math.round(W * sc); c.height = Math.round(H * sc);
+    if (!strokes.length) return null;
+    const pts = strokes.flatMap(s => s.pts), pad = 24, sc = 2;
+    const x0 = Math.max(0, Math.min(...pts.map(p => p[0])) - pad), y0 = Math.max(0, Math.min(...pts.map(p => p[1])) - pad);
+    const x1 = Math.max(...pts.map(p => p[0])) + pad, y1 = Math.max(...pts.map(p => p[1])) + pad;
+    const c = document.createElement("canvas"); c.width = Math.round((x1 - x0) * sc); c.height = Math.round((y1 - y0) * sc);
     const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
-    if (strokes.length) { g.setTransform(sc, 0, 0, sc, -x0 * sc, -y0 * sc); strokes.forEach(s => drawStroke(g, s, FALLBACK)); }
-    if (lines.length) {   // 키보드로 쓴 줄은 손글씨 아래에
-      g.setTransform(sc, 0, 0, sc, 0, 0); g.font = FONT; g.fillStyle = "#1c2540"; g.textBaseline = "top";
-      lines.forEach((l, i) => g.fillText(l, pad, (y1 - y0) + pad / 2 + i * LH));
-    }
+    g.setTransform(sc, 0, 0, sc, -x0 * sc, -y0 * sc);
+    strokes.forEach(s => drawStroke(g, s, FALLBACK));
     return { url: c.toDataURL("image/png") };
   }
   // 풀이 아래 정답 칸 → 틀렸을 때만 '틀린 풀이 확인하기'(실험판 AI)가 나옴
   const chk = checkBox(pane, async () => snapshot(), { gated: true });
   buildAnswer($("[data-ans]", pane), { result: $("[data-res]", pane), compact: true, onResult: ok => chk.open(!ok) });
   return { resize };
-}
-// ---------- 수학 키보드 (풀이 쓰기의 '⌨ 키보드') ----------
-// 탭: 숫자 / 영어 / 기호. 모든 탭 아래에 자주 쓰는 줄(제곱, + − × ÷ = 괄호, 분수)과 조작 줄(◀ ▶ 띄어쓰기 줄바꿈 지우기)
-const KB_COMMON = ["^", "²", "+", "-", "×", "÷", "=", "(", ")", "/"];
-const KB_TABS = {
-  "숫자": ["7", "8", "9", "√", "π", "4", "5", "6", "³", "±", "1", "2", "3", "<", ">", "0", ".", ",", "≤", "≥"],
-  "영어": "qwertyuiopasdfghjklzxcvbnm".split(""),
-  "기호": ["{", "}", "[", "]", "|", "≠", "≈", "→", "⇔", "∴", "∈", "⊂", "∩", "∪", "∅", "ᶜ", "∼", "∘", "⁻¹", "∞", "°", "Σ", "lim ", "log ", "sin ", "cos ", "tan "]
-};
-const KB_LABEL = { "^": "xⁿ", "²": "x²", "-": "−", "lim ": "lim", "log ": "log", "sin ": "sin", "cos ": "cos", "tan ": "tan", "ᶜ": "Aᶜ", "⁻¹": "f⁻¹" };
-function mathKeyboard(ta) {
-  let tab = "숫자", upper = false;
-  const box = h("div", { class: "mkb", role: "group", "aria-label": "수학 키보드" });
-  const tabs = h("div", { class: "mkb-tabs", role: "tablist" }), keys = h("div", { class: "mkb-keys" });
-  const ins = t => { const a = ta.selectionStart ?? ta.value.length, b = ta.selectionEnd ?? a; ta.setRangeText(t, a, b, "end"); ta.dispatchEvent(new Event("input")); };
-  const move = d => { const a = Math.max(0, Math.min(ta.value.length, (ta.selectionStart ?? 0) + d)); ta.setSelectionRange(a, a); };
-  const key = (label, fn, cls = "", aria) => {
-    const b = h("button", { type: "button", class: "mkb-k " + cls, "aria-label": aria || label }, label);
-    b.addEventListener("pointerdown", e => e.preventDefault());   // 글 쓰는 자리(커서)를 잃지 않게
-    b.addEventListener("click", () => { fn(); ta.focus({ preventScroll: true }); });
-    return b;
-  };
-  const draw = () => {
-    tabs.innerHTML = ""; keys.innerHTML = "";
-    Object.keys(KB_TABS).forEach(t => { const b = key(t, () => { tab = t; draw(); }, "mkb-tab", t + " 탭"); b.setAttribute("role", "tab"); b.setAttribute("aria-selected", t === tab); tabs.append(b); });
-    const grid = h("div", { class: "mkb-grid mkb-" + (tab === "영어" ? "abc" : "sym") });
-    if (tab === "영어") grid.append(key(upper ? "⇩ abc" : "⇧ ABC", () => { upper = !upper; draw(); }, "mkb-wide", upper ? "소문자" : "대문자"));
-    KB_TABS[tab].forEach(c => { const t = tab === "영어" && upper ? c.toUpperCase() : c; grid.append(key(KB_LABEL[t] || t, () => ins(t), "", KB_LABEL[t] || t)); });
-    const common = h("div", { class: "mkb-grid mkb-common" });
-    KB_COMMON.forEach(c => common.append(key(KB_LABEL[c] || c, () => ins(c), "mkb-op", KB_LABEL[c] || c)));
-    const ctrl = h("div", { class: "mkb-grid mkb-ctrl" },
-      key("◀", () => move(-1), "", "왼쪽으로"), key("▶", () => move(1), "", "오른쪽으로"),
-      key("띄어쓰기", () => ins(" "), "mkb-space"), key("↵", () => ins("\n"), "", "줄 바꾸기"),
-      key("⌫", () => { const a = ta.selectionStart ?? 0, b = ta.selectionEnd ?? 0; if (a !== b) ta.setRangeText("", a, b, "end"); else if (a > 0) ta.setRangeText("", a - 1, a, "end"); }, "mkb-del", "지우기"));
-    keys.append(grid, common, ctrl);
-  };
-  draw(); box.append(tabs, keys);
-  return box;
 }
 // 사진: 긴 변 1280px, JPEG 0.72 로 줄여서 저장 (휴대폰 원본 3~10MB → 보통 100~250KB)
 const PHOTO_MAX = 1280, PHOTO_Q = 0.72;
