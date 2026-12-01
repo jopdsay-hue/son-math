@@ -523,7 +523,21 @@ function setupPeek(card, bodyNodes) {
   app.append(back, pop, btn);
   check();
 }
+// 직접 풀기: 탭을 처음 열 때부터 본 문제 푸는 시간을 잼. 맞히거나 제출하면 멈춤 (틀리면 계속)
+let stimer = null, solveTries = 0;
+function startSolveTimer() {
+  if (stimer || !$("#solve")) return;
+  stimer = quizTimer(); stimer.node.classList.add("solve-t");
+  const card = $("#solve"); card.insertBefore(stimer.node, card.children[1]);
+}
+function solveDone(ok, how) {
+  if (!stimer) return;
+  solveTries++;
+  if (how === "sent") { state.solveSecs = stimer.stop("sent"); return; }
+  if (ok) state.solveSecs = stimer.stop(solveTries === 1 ? "first" : "retry");
+}
 function resetState() {
+  stimer = null; solveTries = 0;
   P._base = P.steps; MODE = "base";
   state = { problem: KEY, startedAt: new Date().toISOString(), startStep: null, steps: [], conceptsViewed: [], answerChecks: [] };
   resetSteps();
@@ -559,7 +573,7 @@ function setMode(m) {
 function showTab(m) {
   document.querySelectorAll(".main-tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === m ? "true" : "false"));
   $("#pane-solve").hidden = m !== "solve"; $("#pane-steps").hidden = m !== "steps";
-  if (m === "solve" && pad) pad.resize();
+  if (m === "solve") { if (pad) pad.resize(); startSolveTimer(); }
   if (m === "steps" && current === -1 && !arts.length) startAt(0);
 }
 // ---------- 꿀팁 · 변형 퀴즈 · 꼬리 질문 ----------
@@ -717,11 +731,13 @@ function setResult(node) { const r = $("#solveResult"); r.innerHTML = ""; r.appe
 function gotoStepBtn(n, prefix = "") { const S = (P._base || P.steps)[n - 1]; if (!S) return null; return h("button", { type: "button", class: "btn small goto", onclick: () => { setMode("base"); showTab("steps"); startAt(n - 1); } }, `${prefix}${n}단계 '${S.t}' 풀이 보기`); }
 function record(st) { const old = statusOf(KEY); if (old && old.st === "ok" && st !== "ok") return; store.set("rec-" + KEY, { st, at: new Date().toISOString() }); }
 function parseNum(s) {
-  s = String(s).replace(/[−–]/g, "-").replace(/\s+/g, "");
+  s = String(s).replace(/[−–]/g, "-").replace(/\s+/g, "").replace(/루트|sqrt|root|[rR]/g, "√").replace(/√\((\d+(?:\.\d+)?)\)/g, "√$1");
   if (!s) return null;
-  const m = s.match(/^(-?\d+(?:\.\d+)?)(?:\/(-?\d+(?:\.\d+)?))?$/);
-  if (!m) return NaN;
-  return m[2] !== undefined ? (+m[2] ? +m[1] / +m[2] : NaN) : +m[1];
+  // 정수·소수·분수, 그리고 루트: 10√2, -√3, 3√2/2, √8
+  const m = s.match(/^(-)?(\d+(?:\.\d+)?)?(?:√(\d+(?:\.\d+)?))?(?:\/(-?\d+(?:\.\d+)?))?$/);
+  if (!m || (m[2] === undefined && m[3] === undefined)) return NaN;
+  const v = (m[1] ? -1 : 1) * (m[2] !== undefined ? +m[2] : 1) * (m[3] !== undefined ? Math.sqrt(+m[3]) : 1);
+  return m[4] !== undefined ? (+m[4] ? v / +m[4] : NaN) : v;
 }
 function wrongResult(value) {
   const hint = (P.hints || {})[String(value)];
@@ -758,24 +774,25 @@ function buildAnswer(pane) {
       if (!chosen) return;
       const ok = chosen === A.value;
       pick.querySelectorAll("button")[chosen - 1].classList.add(ok ? "ok" : "no");
-      state.answerChecks.push({ at: new Date().toISOString(), value: chosen, ok });
+      state.answerChecks.push({ at: new Date().toISOString(), value: chosen, ok }); solveDone(ok);
       record(ok ? "ok" : "no");
       setResult(ok ? rightResult() : wrongResult(chosen));
     });
     pane.append(pick, h("div", { class: "ask-row" }, go));
   } else if (A.type === "num") {
     const inp = h("input", { class: "ans-in", type: "text", autocomplete: "off", spellcheck: "false", "aria-label": "답", placeholder: "답" });
-    const form = h("form", { class: "ask-row", novalidate: "" }, inp, h("button", { class: "btn primary", type: "submit" }, "채점하기"));
-    const note = h("p", { class: "note" }, "음수는 -2, 분수는 1/2 처럼 적어요.");
+    const root = h("button", { type: "button", class: "btn small", "aria-label": "루트 기호 넣기", onclick: () => { const a = inp.selectionStart ?? inp.value.length, b = inp.selectionEnd ?? a; inp.value = inp.value.slice(0, a) + "√" + inp.value.slice(b); inp.focus(); inp.setSelectionRange(a + 1, a + 1); } }, "√");
+    const form = h("form", { class: "ask-row", novalidate: "" }, inp, root, h("button", { class: "btn primary", type: "submit" }, "채점하기"));
+    const note = h("p", { class: "note" }, "음수는 -2, 분수는 1/2, 루트는 √ 버튼을 눌러 10√2 처럼 적어요. (√ 대신 r 도 돼요: 10r2)");
     form.addEventListener("submit", e => {
       e.preventDefault();
       const v = parseNum(inp.value);
       inp.classList.remove("ok", "no");
       if (v === null) { note.textContent = "답을 먼저 적어 주세요."; return; }
-      if (Number.isNaN(v)) { note.textContent = "숫자로 적어 주세요. (예: -2, 1/2)"; return; }
+      if (Number.isNaN(v)) { note.textContent = "숫자로 적어 주세요. (예: -2, 1/2, 10√2)"; return; }
       const ok = Math.abs(v - parseNum(A.value)) < 1e-9;
       inp.classList.add(ok ? "ok" : "no");
-      state.answerChecks.push({ at: new Date().toISOString(), value: inp.value, ok });
+      state.answerChecks.push({ at: new Date().toISOString(), value: inp.value, ok }); solveDone(ok);
       record(ok ? "ok" : "no");
       const key = Object.keys(P.hints || {}).find(k => Math.abs(parseNum(k) - v) < 1e-9);
       setResult(ok ? rightResult() : wrongResult(key ?? "_"));
@@ -788,7 +805,7 @@ function buildAnswer(pane) {
       show.disabled = true;
       const block = h("div", { class: "block" }, h("div", { class: "showans statement", html: "정답: " + tex(A.show) }));
       const row = h("div", { class: "ask-row" });
-      const mark = ok => { state.answerChecks.push({ at: new Date().toISOString(), self: true, ok }); record(ok ? "ok" : "no"); row.innerHTML = ""; row.append(h("p", { class: "summary" }, ok ? "잘했어요! 풀이도 확인해 보세요." : "풀이 단계를 처음부터 보며 다시 풀어 보세요."), ok ? null : gotoStepBtn(1)); if (ok) afterSolved(block); };
+      const mark = ok => { state.answerChecks.push({ at: new Date().toISOString(), self: true, ok }); solveDone(ok); record(ok ? "ok" : "no"); row.innerHTML = ""; row.append(h("p", { class: "summary" }, ok ? "잘했어요! 풀이도 확인해 보세요." : "풀이 단계를 처음부터 보며 다시 풀어 보세요."), ok ? null : gotoStepBtn(1)); if (ok) afterSolved(block); };
       row.append(h("button", { type: "button", class: "btn", onclick: () => mark(true) }, "맞았어요"), h("button", { type: "button", class: "btn", onclick: () => mark(false) }, "틀렸어요"));
       block.append(row); setResult(block);
     });
@@ -797,6 +814,7 @@ function buildAnswer(pane) {
 }
 // 제출: 지금은 이 기기에 저장. 서버를 붙이면 여기서 업로드
 function submitSolution(mode, data, size, status) {
+  solveDone(true, "sent");
   const all = store.get("subs-" + KEY, []);
   all.push({ id: Date.now().toString(36), at: new Date().toISOString(), mode, size, status: "검사 대기", data });
   if (!store.set("subs-" + KEY, all.slice(-3))) store.set("subs-" + KEY, all.slice(-3).map(s => ({ ...s, data: undefined })));
@@ -1144,8 +1162,9 @@ function quizTimer() {
   return {
     node,
     stop(result) {
+      if (node.classList.contains("done")) return secs;
       clearInterval(id); tick(); node.classList.add("done", result === "fail" ? "fail" : "ok");
-      $(".qt-l", node).textContent = result === "first" ? "한 번에 맞혔어요 ·" : result === "retry" ? "다시 풀어서 맞혔어요 ·" : "정답 보기까지 ·";
+      $(".qt-l", node).textContent = result === "first" ? "한 번에 맞혔어요 ·" : result === "retry" ? "다시 풀어서 맞혔어요 ·" : result === "sent" ? "제출까지 ·" : "정답 보기까지 ·";
       return secs;
     }
   };
