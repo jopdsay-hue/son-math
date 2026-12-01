@@ -606,6 +606,7 @@ function variantQuizzes(parent) {
       });
       opts.append(b);
     });
+    fitOpts(opts);
   };
   next();
 }
@@ -1084,6 +1085,11 @@ function ensureFaq(art, i) {
   ex.append(box);
 }
 function nextQuiz(art, i, dir) { const q = pickQuiz(i, dir); if (!q) return; runtime[i].used.add(q.key); showQuiz(art, i, q); }
+// 보기 손글씨가 길면(높이 28px 기준 140px 넘음) 두 칸 대신 한 줄에 하나씩 놓아 글씨가 작아지지 않게
+function fitOpts(opts) {
+  const long = [...opts.querySelectorAll("svg.hw")].some(s => { const v = s.viewBox && s.viewBox.baseVal; return v && v.height && 28 * v.width / v.height > 140; });
+  opts.classList.toggle("one", long);
+}
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 // 미니퀴즈: 한 번 틀리면 힌트 + 관련 줄 다시 보기 → 다시 / 두 번 틀리면 정답과 해설 → 더 쉬운 문제 권하기
 function showQuiz(art, i, Q) {
@@ -1127,6 +1133,7 @@ function showQuiz(art, i, Q) {
     });
     btns[k] = b; opts.append(b);
   });
+  fitOpts(opts);
   scrollTo(block); renderActions(art, i);
 }
 function renderFinal() {

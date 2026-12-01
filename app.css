@@ -265,3 +265,5 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,a:focus-visible,
 .block.quiz>.label{color:var(--accent)}
 /* 위 고정 '문제 보기' 버튼에 가리지 않게 */
 .card,.block{scroll-margin-top:64px}
+.opts.one{grid-template-columns:1fr}
+.opts.one .opt{justify-content:flex-start;padding-left:14px}
