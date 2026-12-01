@@ -461,10 +461,10 @@ async function problemPage(key) {
   }
   colQ.append(card);
   setupPeek(card, bodyNodes);
-  // 문제 아래 탭: 직접 풀기 | 풀이 보기 (하나만 보여서 화면이 짧아짐)
+  // 문제 아래 탭: 풀이 보기(기본) | 직접 풀기 (하나만 보여서 화면이 짧아짐)
   const tabs = h("div", { class: "seg main-tabs", role: "tablist", "aria-label": "문제 공부 방법" });
-  const panes = { solve: h("div", { class: "tabpane", id: "pane-solve", role: "tabpanel", "aria-labelledby": "mt-solve" }), steps: h("div", { class: "tabpane", id: "pane-steps", role: "tabpanel", "aria-labelledby": "mt-steps", hidden: "" }) };
-  [["solve", "직접 풀기"], ["steps", "풀이 보기"]].forEach(([m, label]) => tabs.append(h("button", { type: "button", role: "tab", id: "mt-" + m, "data-tab": m, "aria-selected": m === "solve" ? "true" : "false", "aria-controls": "pane-" + m, onclick: () => showTab(m) }, label)));
+  const panes = { solve: h("div", { class: "tabpane", id: "pane-solve", role: "tabpanel", "aria-labelledby": "mt-solve", hidden: "" }), steps: h("div", { class: "tabpane", id: "pane-steps", role: "tabpanel", "aria-labelledby": "mt-steps" }) };
+  [["steps", "풀이 보기"], ["solve", "직접 풀기"]].forEach(([m, label]) => tabs.append(h("button", { type: "button", role: "tab", id: "mt-" + m, "data-tab": m, "aria-selected": m === "steps" ? "true" : "false", "aria-controls": "pane-" + m, onclick: () => showTab(m) }, label)));
   panes.solve.append(solveCard());
   // 풀이 보기: 위에 단계 진행 막대, 아래에 지금 단계 하나만
   const toc = h("div", { class: "stepper", id: "toc", role: "list" });
@@ -488,6 +488,8 @@ async function problemPage(key) {
   const used = JSON.stringify(P) + ids.map(id => JSON.stringify(C[id])).join("") + (P.tips || []).map(t => JSON.stringify(T[t] || "")).join("");
   const chars = [...new Set(used.match(/[가-힣]/g) || [])].join("");
   try { await Promise.race([document.fonts.load(`${HAND}px "Gamja Flower"`, chars), new Promise(r => setTimeout(r, 3000))]); } catch (e) {}
+  // 풀이 보기가 기본: 글꼴을 받은 뒤 1단계를 씀 (처음엔 화면을 내리지 않음)
+  if (KEY === key && !arts.length) startAt(0, { quiet: true });
 }
 // 스크롤해서 문제 카드가 화면 위로 사라지면 위쪽에 '문제 보기' 버튼. 누르면 문제가 팝업으로, 버튼은 '닫기'로.
 let peekOff = null;
@@ -594,14 +596,15 @@ function variantQuizzes(parent) {
     const Q = qz[k++];
     const box = h("div", { class: "block" }, h("div", { class: "label" }, `변형 ${k} · ${["", "쉬움", "보통", "어려움"][Q.lv] || ""}`));
     const ql = h("div", { class: "lines" }), opts = h("div", { class: "opts" }), fb = h("p", { class: "feedback", "aria-live": "polite" });
-    box.append(ql, opts, fb); wrap.append(box);
+    const timer = quizTimer();
+    box.append(ql, opts, fb, timer.node); wrap.append(box);
     Q.q.forEach((ln, j) => ql.append(renderLine(ln, `vq${P.n}${k}${j}`).svg));
     let tries = 0;
     shuffle(Q.o.map((_, i) => i)).forEach(i => {
       const b = h("button", { type: "button", class: "opt", "aria-label": "보기: " + plain(Q.o[i]) }); b.append(renderLine(Q.o[i], `vo${P.n}${k}${i}`).svg);
       b.addEventListener("click", () => {
         tries++;
-        if (i === Q.a) { b.classList.add("right"); opts.querySelectorAll("button").forEach(x => x.disabled = true); fb.className = "feedback ok"; fb.textContent = tries === 1 ? "정답이에요!" : "정답이에요! 이번엔 한 번에 맞혀 봐요."; if (k < qz.length) box.append(h("button", { type: "button", class: "btn small", onclick: e => { e.currentTarget.remove(); next(); } }, "다음 변형 문제")); else next(); }
+        if (i === Q.a) { timer.stop(tries === 1 ? "first" : "retry"); b.classList.add("right"); opts.querySelectorAll("button").forEach(x => x.disabled = true); fb.className = "feedback ok"; fb.textContent = tries === 1 ? "정답이에요!" : "정답이에요! 이번엔 한 번에 맞혀 봐요."; if (k < qz.length) box.append(h("button", { type: "button", class: "btn small", onclick: e => { e.currentTarget.remove(); next(); } }, "다음 변형 문제")); else next(); }
         else { b.classList.add("wrong"); b.disabled = true; fb.className = "feedback no"; fb.textContent = "다시 생각해 보세요. " + Q.h; }
       });
       opts.append(b);
@@ -818,7 +821,7 @@ function setupPad(pane) {
       <button class="btn small" type="button" data-eraser aria-pressed="false">지우개</button>
       <button class="btn small" type="button" data-undo>되돌리기</button>
       <button class="btn small" type="button" data-clear>모두 지우기</button></div>
-    <div class="pad-wrap sheet"><canvas class="pad" aria-label="풀이를 쓰는 칸"></canvas><p class="pad-empty">여기에 펜이나 손가락으로 풀이를 써 주세요</p></div>
+    <div class="pad-wrap notebook"><canvas class="pad" aria-label="풀이를 쓰는 칸"></canvas><p class="pad-empty">여기에 펜이나 손가락으로 풀이를 써 주세요</p></div>
     <p class="note" data-info>획은 그림이 아니라 좌표로 저장돼요.</p>
     <div class="ask-row"><button class="btn primary" type="button" data-send>선생님께 제출</button></div>
     <p class="status" aria-live="polite"></p>`;
@@ -917,12 +920,23 @@ function updateToc() {
   });
 }
 // 단계 i 보이기: 이미 만든 카드는 그대로 다시 보여 주고(도움 받은 내용 유지), 처음이면 새로 씀
-function startAt(i) {
+// opt.quiet: 처음 열 때(화면을 내리지 않고, 종이 넘김 없이)
+function startAt(i, opt = {}) {
   skipAll();
-  if (state.startStep === null) state.startStep = i + 1;
+  const fin = arts[P.steps.length], from = current === -1 && fin && !fin.hidden ? P.steps.length : current;
+  if (state.startStep === null && !opt.quiet) state.startStep = i + 1;
   arts.forEach(a => { if (a) a.hidden = true; });
-  if (arts[i]) { arts[i].hidden = false; current = i; updateToc(); scrollTo($(".stepbar")); renderActions(arts[i], i); return; }
-  renderStep(i);
+  if (arts[i]) { arts[i].hidden = false; current = i; updateToc(); turnPage(arts[i], i - from); scrollTo($(".stepbar")); renderActions(arts[i], i); return; }
+  renderStep(i, opt, i - from);
+}
+// 종이 넘기는 효과: 앞으로 가면 왼쪽을 축으로, 뒤로 가면 오른쪽을 축으로 넘어옴
+function turnPage(art, dir) {
+  if (RM || !dir) return;
+  art.classList.remove("turn-f", "turn-b"); void art.offsetWidth;
+  art.classList.add(dir > 0 ? "turn-f" : "turn-b");
+  const done = () => art.classList.remove("turn-f", "turn-b");
+  art.addEventListener("animationend", done, { once: true });
+  setTimeout(done, 900);   // 애니메이션이 멈춰 있는 화면(백그라운드 등)에서도 카드가 기울어진 채 남지 않게
 }
 function stepCard(tag, title) {
   const art = h("article", { class: "card sheet", html: `<div class="step-head"><div><div class="step-tag"></div><div class="step-title"></div></div><button class="btn small" type="button" data-replay>다시 쓰기</button></div><div class="lines main" title="누르면 바로 끝까지 보여요"></div><div class="hint-tap">손글씨를 누르면 바로 끝까지 보여요</div><div class="extra"></div><div class="actions step-actions"></div>` });
@@ -930,7 +944,7 @@ function stepCard(tag, title) {
   flow.append(art); return art;
 }
 function addBlock(art, label, cls = "") { const ex = $(".extra", art), b = h("div", { class: "block " + cls }, h("div", { class: "label" }, label)); ex.insertBefore(b, $(".ask", ex)); return b; }
-function renderStep(i) {
+function renderStep(i, opt = {}, dir = 1) {
   const S = P.steps[i], rt = runtime[i];
   current = i; state.steps[i].seen = true; updateToc();
   const art = stepCard(`풀이 ${i + 1} / ${P.steps.length}`, S.t), box = $(".lines.main", art);
@@ -938,7 +952,7 @@ function renderStep(i) {
   const write = () => { box.innerHTML = ""; const items = writeLines(box, S.l, `s${P.n}-${i}-`); if (S.g) { const f = figureNode(S.g, "g" + P.n + i, true); box.append(f.node); items.push(...f.items); } return play(items); };
   box.addEventListener("click", skipAll);
   $("[data-replay]", art).addEventListener("click", () => { skipAll(); write(); });
-  scrollTo($(".stepbar"));
+  if (!opt.quiet) { turnPage(art, dir); scrollTo($(".stepbar")); }
   rt.busy = true; renderActions(art, i);
   write().then(() => { rt.busy = false; renderActions(art, i); });
 }
@@ -994,10 +1008,11 @@ function openPicker(art, i) {
       h("span", { class: "pl-n" }, `${j + 1}줄`), h("span", { class: "pl-t" }, t.length > 34 ? t.slice(0, 33) + "…" : t)));
   });
   const more = h("div", { class: "chips" });
+  if (S.vn) more.append(h("button", { type: "button", class: "chip", onclick: choose(() => showVenn(art, i)) }, "벤 다이어그램으로 보기"));
   if ((S.c || []).some(id => C[id])) more.append(h("button", { type: "button", class: "chip", onclick: choose(() => showConcepts(art, i)) }, "필요한 개념이 기억 안 나요"));
   if (st.helpLevel < L.length) more.append(h("button", { type: "button", class: "chip", onclick: choose(() => showHelp(art, i)) }, "이 단계 전체가 어려워요"));
   const can = st.dunno >= 2;
-  const ask = h("button", { type: "button", class: "btn small", disabled: can ? null : "", onclick: can ? choose(() => { ensureFaq(art, i); const a = $(".ask", art); if (a) { scrollTo(a); const t = $("textarea", a); if (t) t.focus({ preventScroll: true }); } }) : null }, "선생님께 질문하기");
+  const ask = h("button", { type: "button", class: can ? "btn small primary" : "btn small", disabled: can ? null : "", onclick: can ? choose(() => { ensureFaq(art, i); const a = $(".ask", art); if (a) { scrollTo(a); const t = $("textarea", a); if (t) t.focus({ preventScroll: true }); } }) : null }, "선생님께 질문하기");
   const askNote = h("p", { class: "note" }, can ? (AI.on ? "질문을 남기면 바로 답해 줘요." : "자주 묻는 질문을 보고, 없으면 질문을 남겨요.") : "설명을 보고도 모르겠으면 '또 모르겠어요'를 눌러요. 그때 질문할 수 있어요.");
   block.append(h("p", { class: "note" }, "모르는 줄을 누르면 그 줄만 다시 설명해 줘요."), list, more, h("div", { class: "ask-gate" }, ask, askNote));
   scrollTo(block);
@@ -1014,6 +1029,18 @@ async function explainLine(art, i, j) {
   else if (S.x && S.x.length) { scrollTo(block); await play(writeLines(linesBox(block), S.x, `x${P.n}-${i}-${Date.now()}`)); }
   else { block.remove(); rt.busy = wasBusy; return showConcepts(art, i, "easy"); }
   rt.busy = wasBusy; renderActions(art, i);
+}
+// 명제(p → q 참·거짓, 필요·충분조건)를 진리집합 벤 다이어그램으로 다시 설명 (steps[].vn = {g, l})
+async function showVenn(art, i) {
+  const S = P.steps[i], rt = runtime[i], st = state.steps[i];
+  st.vennSeen = true;
+  rt.busy = true; renderActions(art, i);
+  const block = addBlock(art, "벤 다이어그램으로 보기", "venn");
+  const f = figureNode(S.vn.g, `vn${P.n}-${i}-${Date.now()}`, true);
+  block.append(f.node);
+  const items = [...f.items, { type: "gap", dur: 200 }, ...writeLines(linesBox(block), S.vn.l, `vnl${P.n}-${i}-${Date.now()}`)];
+  scrollTo(block); await play(items);
+  rt.busy = false; renderActions(art, i);
 }
 async function showConcepts(art, i, kind = "concept") {
   const S = P.steps[i], rt = runtime[i], st = state.steps[i];
@@ -1054,7 +1081,7 @@ async function showHelp(art, i) {
 function ensureFaq(art, i) {
   const ex = $(".extra", art);
   if ($(".ask", ex)) return;
-  const box = h("div", { class: "ask" });
+  const box = h("div", { class: "ask teacher-ask" });
   const faq = P.faq || [];
   if (faq.length) {
     const list = h("div", { class: "chips" });
@@ -1085,6 +1112,23 @@ function ensureFaq(art, i) {
   ex.append(box);
 }
 function nextQuiz(art, i, dir) { const q = pickQuiz(i, dir); if (!q) return; runtime[i].used.add(q.key); showQuiz(art, i, q); }
+// 미니퀴즈 아래 타이머: 걸린 시간을 0초부터 재고, 끝나면 멈춰서 결과를 보여 줌
+function quizTimer() {
+  const t = h("span", { class: "qt-n" }, "0초");
+  const node = h("div", { class: "qtimer", role: "timer", "aria-live": "off" }, h("span", { class: "qt-i", "aria-hidden": "true" }, "⏱"), h("span", { class: "qt-l" }, "걸린 시간"), t);
+  const t0 = Date.now(); let secs = 0, id = null;
+  const fmtS = s => s < 60 ? `${s}초` : `${Math.floor(s / 60)}분 ${s % 60}초`;
+  const tick = () => { secs = Math.floor((Date.now() - t0) / 1000); t.textContent = fmtS(secs); };
+  id = setInterval(() => { if (!node.isConnected) { clearInterval(id); return; } tick(); }, 500);
+  return {
+    node,
+    stop(result) {
+      clearInterval(id); tick(); node.classList.add("done", result === "fail" ? "fail" : "ok");
+      $(".qt-l", node).textContent = result === "first" ? "한 번에 맞혔어요 ·" : result === "retry" ? "다시 풀어서 맞혔어요 ·" : "정답 보기까지 ·";
+      return secs;
+    }
+  };
+}
 // 보기 손글씨가 길면(높이 28px 기준 140px 넘음) 두 칸 대신 한 줄에 하나씩 놓아 글씨가 작아지지 않게
 function fitOpts(opts) {
   const long = [...opts.querySelectorAll("svg.hw")].some(s => { const v = s.viewBox && s.viewBox.baseVal; return v && v.height && 28 * v.width / v.height > 140; });
@@ -1099,10 +1143,12 @@ function showQuiz(art, i, Q) {
   const n = st.quizzes.length;
   const block = addBlock(art, `미니퀴즈 ${n} · ${RANK_NAME[Q.rank] || ""}`, "quiz");
   const ql = h("div", { class: "lines" }), opts = h("div", { class: "opts" }), fb = h("div", { class: "qfb", "aria-live": "polite" });
-  block.append(ql, opts, fb);
+  const timer = quizTimer();
+  block.append(ql, opts, fb, timer.node);
   Q.q.forEach((ln, j) => ql.append(renderLine(ln, `q${Q.key}-${j}`).svg));
   const btns = [];
   const end = result => {
+    rec.secs = timer.stop(result);
     rec.firstTry = result === "first"; rec.result = result; rt.lastResult = result; rt.quizOpen = false;
     btns.forEach(x => x.disabled = true); renderActions(art, i);
   };
@@ -1139,10 +1185,10 @@ function showQuiz(art, i, Q) {
 function renderFinal() {
   skipAll(); current = -1; updateToc();
   arts.forEach(a => { if (a) a.hidden = true; });
-  const done = arts[P.steps.length]; if (done) { done.hidden = false; scrollTo($(".stepbar")); return; }
+  const done = arts[P.steps.length]; if (done) { done.hidden = false; turnPage(done, 1); scrollTo($(".stepbar")); return; }
   const art = stepCard("완료", "풀이 끝"); arts[P.steps.length] = art;
   $("[data-replay]", art).remove(); $(".hint-tap", art).remove();
-  scrollTo($(".stepbar"));
+  turnPage(art, 1); scrollTo($(".stepbar"));
   const ans = P.answer.type === "choice" ? `정답 ${"①②③④⑤"[P.answer.value - 1]}` : null;
   const lines = $(".lines.main", art);
   if (ans) play(writeLines(lines, [`{b:${ans}}`], "fin"));

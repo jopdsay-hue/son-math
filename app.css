@@ -267,3 +267,41 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,a:focus-visible,
 .card,.block{scroll-margin-top:64px}
 .opts.one{grid-template-columns:1fr}
 .opts.one .opt{justify-content:flex-start;padding-left:14px}
+/* ---------- 2026-12 개편 2 ---------- */
+/* 선생님께 질문 칸: 크기는 그대로, 색으로 눈에 띄게 */
+.ask.teacher-ask{background:var(--accent-soft);border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);animation:askin .9s ease-out 1}
+.ask.teacher-ask>label.note{color:var(--ink);font-weight:700;font-size:14px}
+.ask.teacher-ask>label.note::before{content:"✋ ";}
+.ask.teacher-ask textarea{border-color:var(--accent);background:var(--paper)}
+.ask.teacher-ask .ask-row .btn{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+@keyframes askin{0%{box-shadow:0 0 0 1px var(--accent),0 0 0 0 rgba(40,96,196,.45)}60%{box-shadow:0 0 0 1px var(--accent),0 0 0 10px rgba(40,96,196,0)}100%{box-shadow:0 0 0 1px var(--accent)}}
+/* 문제 보기 팝업: 30% 투명해서 아래 풀이가 비쳐 보이게 */
+.peek-back{background:transparent}
+.peek-pop>.card{background:rgb(255 255 255 / .7)}
+.peek-pop .box{background:rgb(238 241 246 / .55)}
+:root[data-theme="dark"] .peek-pop>.card{background:rgb(22 30 43 / .7)}
+:root[data-theme="dark"] .peek-pop .box{background:rgb(15 20 28 / .5)}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .peek-pop>.card{background:rgb(22 30 43 / .7)} :root:not([data-theme="light"]) .peek-pop .box{background:rgb(15 20 28 / .5)} }
+.peek-pop{box-shadow:0 8px 24px rgba(0,0,0,.18)}
+/* 풀이 쓰는 칸: 노트 (줄 + 왼쪽 빨간 여백선 + 위쪽 스프링 구멍) */
+.pad-wrap.notebook{background-color:#fffef8;background-image:linear-gradient(90deg,transparent 52px,rgb(222 92 92 / .55) 52px,rgb(222 92 92 / .55) 54px,transparent 54px),repeating-linear-gradient(180deg,transparent 0 33px,#cfdcef 33px 34px);background-position:0 0,0 30px;border-color:#d9d4c3}
+.pad-wrap.notebook::before{content:"";position:absolute;left:0;right:0;top:0;height:24px;background:radial-gradient(circle at 50% 50%,var(--bg) 0 5px,#c9c3b0 5.5px 6.5px,transparent 7px) 10px 0/30px 24px repeat-x;border-bottom:1px solid #e6e0cd;pointer-events:none;z-index:1}
+.pad-wrap.notebook .pad-empty{color:#9aa3b5}
+:root[data-theme="dark"] .pad-wrap.notebook{background-color:#1b2230;background-image:linear-gradient(90deg,transparent 52px,rgb(255 125 114 / .35) 52px,rgb(255 125 114 / .35) 54px,transparent 54px),repeating-linear-gradient(180deg,transparent 0 33px,#2a3550 33px 34px);border-color:var(--line)}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .pad-wrap.notebook{background-color:#1b2230;background-image:linear-gradient(90deg,transparent 52px,rgb(255 125 114 / .35) 52px,rgb(255 125 114 / .35) 54px,transparent 54px),repeating-linear-gradient(180deg,transparent 0 33px,#2a3550 33px 34px);border-color:var(--line)} }
+/* 단계를 넘길 때 종이 넘기는 효과 */
+#flow{perspective:1800px}
+.turn-f{transform-origin:left center;animation:turnF .6s cubic-bezier(.2,.75,.25,1)}
+.turn-b{transform-origin:right center;animation:turnB .6s cubic-bezier(.2,.75,.25,1)}
+@keyframes turnF{0%{transform:rotateY(-80deg);opacity:.25;box-shadow:-24px 0 40px rgba(0,0,0,.25)}60%{opacity:1}100%{transform:none;box-shadow:none}}
+@keyframes turnB{0%{transform:rotateY(80deg);opacity:.25;box-shadow:24px 0 40px rgba(0,0,0,.25)}60%{opacity:1}100%{transform:none;box-shadow:none}}
+/* 미니퀴즈 타이머 */
+.qtimer{display:flex;align-items:center;gap:6px;align-self:flex-end;font-size:13px;color:var(--muted);padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:var(--paper)}
+.qtimer .qt-n{font-family:var(--f-mono);font-weight:500;color:var(--ink);min-width:3.2em;text-align:right}
+.qtimer.done.ok{border-color:var(--green);color:var(--green)}
+.qtimer.done.ok .qt-n{color:var(--green)}
+.qtimer.done.fail{border-color:var(--red);color:var(--red)}
+.qtimer.done.fail .qt-n{color:var(--red)}
+.block.venn>.label{color:var(--blue)}
+@media (prefers-reduced-motion: reduce){ .turn-f,.turn-b,.ask.teacher-ask{animation:none} }
+.qtimer.done .qt-n{min-width:0}
