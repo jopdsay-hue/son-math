@@ -216,6 +216,13 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,a:focus-visible,
 /* 실험판 AI 답 */
 .aicard{border-left:3px solid var(--green);padding-left:10px}
 .aicard>.label{color:var(--green)}
-.aiwait{animation:aiw 1.4s ease-in-out infinite}
-@keyframes aiw{50%{opacity:.35}}
-@media (prefers-reduced-motion: reduce){ *{scroll-behavior:auto!important} .aiwait{animation:none} }
+.aiwait{margin:6px 0 4px}
+.aiwait .note{margin:0}
+.aiwait .sec{font-size:12px;color:var(--muted);margin-left:4px}
+.aibar{height:12px;border-radius:6px;background:var(--grid);overflow:hidden;margin:8px 0 4px}
+.aibar .fill{height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,#9FE1CB,#1D9E75,#2860c4,#9FE1CB);background-size:300% 100%;animation:aibar 2.4s linear infinite;transition:width .25s ease-out}
+@keyframes aibar{from{background-position:100% 0}to{background-position:-200% 0}}
+.aiwarn{font-size:12.5px;line-height:1.5;color:#854F0B;background:#FAEEDA;border-radius:8px;padding:6px 10px;margin:10px 0 0}
+:root[data-theme="dark"] .aiwarn{color:#FAC775;background:#3a2b12}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .aiwarn{color:#FAC775;background:#3a2b12} }
+@media (prefers-reduced-motion: reduce){ *{scroll-behavior:auto!important} .aibar .fill{animation:none} }

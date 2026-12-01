@@ -637,26 +637,39 @@ async function askTeacher(ta, btn, status, step, makeBlock) {
   if (!ok) { status.textContent = "질문은 남겼지만 답을 받지 못했어요. 다시 눌러 주세요."; btn.disabled = false; }
 }
 // 실험판: 내 컴퓨터의 claude -p 로 답 받기 (같은 문제에서는 앞 대화를 이어서 기억). 성공하면 답 줄 배열을 돌려줌
+// 답 기다리는 동안: 색이 흐르며 차오르는 막대 + 기다린 초. 걸리는 시간을 몰라서 90% 근처까지만 천천히 차고, 답이 오면 100%
+function waitBar() {
+  const sec = h("span", { class: "sec" }, "0초");
+  const fill = h("div", { class: "fill" });
+  const node = h("div", { class: "aiwait", role: "status" }, h("p", { class: "note" }, "선생님이 답을 쓰는 중이에요… ", sec), h("div", { class: "aibar", "aria-hidden": "true" }, fill));
+  const t0 = Date.now();
+  const tick = () => { const e = Date.now() - t0; sec.textContent = Math.floor(e / 1000) + "초"; fill.style.width = (90 * (1 - Math.exp(-e / 5000))).toFixed(1) + "%"; };
+  tick(); const timer = setInterval(tick, 200);
+  return { node, async done(ok) { clearInterval(timer); if (ok) { fill.style.width = "100%"; await new Promise(r => setTimeout(r, 300)); } node.remove(); } };
+}
+const aiWarn = () => h("p", { class: "aiwarn" }, "AI가 만든 답이라 틀릴 수 있어요. 이상하면 선생님께 꼭 다시 확인하세요.");
 async function aiAnswer(block, q, step, onLines) {
   const key = KEY;
-  const wait = h("p", { class: "note aiwait" }, "선생님이 답을 쓰는 중이에요…");
-  block.append(wait);
+  const wait = waitBar(), warn = aiWarn();
+  block.append(wait.node, warn);
   try {
     const r = await fetch("api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, step, q, sid: AI.sid[key] || null }) });
     const j = await r.json().catch(() => ({}));
-    wait.remove();
-    if (!r.ok || !j.lines) { block.append(h("p", { class: "status" }, j.error || "답을 받지 못했어요. 다시 눌러 주세요.")); return false; }
+    const ok = r.ok && !!j.lines;
+    await wait.done(ok);
+    if (!ok) { warn.remove(); block.append(h("p", { class: "status" }, j.error || "답을 받지 못했어요. 다시 눌러 주세요.")); return false; }
     if (j.sid) AI.sid[key] = j.sid;
     if (onLines) onLines(j.lines);
     let items;
     const seed = `ai${Date.now()}-`;
     try { items = writeLines(linesBox(block), j.lines, seed); }
-    catch (e) { block.append(h("p", { class: "statement" }, j.lines.join(" "))); return j.lines; }
+    catch (e) { block.append(h("p", { class: "statement" }, j.lines.join(" ")), warn); return j.lines; }
     if (j.graph) { try { const f = figureNode(j.graph, seed + "g", true); block.append(f.node); items.push({ type: "gap", dur: 200 }, ...f.items); } catch (e) {} }
+    block.append(warn);   // 안내 문구는 답 아래로
     await play(items);
     return j.lines;
   } catch (e) {
-    wait.remove();
+    await wait.done(false); warn.remove();
     block.append(h("p", { class: "status" }, "AI 서버에 연결하지 못했어요. server.py 창이 켜져 있는지 확인해 주세요."));
     return false;
   }
