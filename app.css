@@ -348,3 +348,23 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,a:focus-visible,
 .pad-grow .note{margin:0}
 .pen-ans{display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px dashed var(--line)}
 .pen-ans>.label{color:var(--accent)}
+/* 수학 키보드 */
+.kb-area{display:flex;flex-direction:column;gap:8px}
+.type-sol{width:100%;min-height:96px;font:inherit;font-size:17px;line-height:1.6;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--note);background-image:repeating-linear-gradient(180deg,transparent 0 26px,var(--note-line) 26px 27px);background-position:0 9px;color:var(--ink);resize:vertical}
+.mkb{display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:10px;background:var(--bg);border:1px solid var(--line);user-select:none;-webkit-user-select:none}
+.mkb-tabs{display:flex;gap:4px}
+.mkb-tab{flex:1}
+.mkb-tab[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.mkb-keys{display:flex;flex-direction:column;gap:6px}
+.mkb-grid{display:grid;gap:5px}
+.mkb-sym{grid-template-columns:repeat(5,minmax(0,1fr))}
+.mkb-abc{grid-template-columns:repeat(10,minmax(0,1fr))}
+.mkb-common{grid-template-columns:repeat(10,minmax(0,1fr));padding-top:6px;border-top:1px dashed var(--line)}
+.mkb-ctrl{grid-template-columns:1fr 1fr 3fr 1fr 1.4fr}
+.mkb-k{font:inherit;font-family:var(--f-math);font-size:17px;min-height:42px;padding:0 2px;border-radius:7px;border:1px solid var(--line);background:var(--paper);color:var(--ink);cursor:pointer;touch-action:manipulation}
+.mkb-k:active{background:var(--accent-soft);border-color:var(--accent)}
+.mkb-tab,.mkb-wide,.mkb-space{font-family:var(--f-body);font-size:14px}
+.mkb-abc .mkb-wide{grid-column:span 2}
+.mkb-op{background:var(--accent-soft);font-weight:700}
+.mkb-del{background:var(--red-soft)}
+@media (min-width:640px){ .mkb-sym{grid-template-columns:repeat(10,minmax(0,1fr))} }

@@ -749,7 +749,7 @@ function wrongResult(value) {
 }
 function rightResult() {
   const block = h("div", { class: "block" }, h("p", { class: "verdict correct" }, "정답이에요!"),
-    h("p", { class: "summary" }, "풀이 과정도 맞는지 궁금하면 '사진으로 내기'로 선생님께 제출해 보세요."));
+    h("p", { class: "summary" }, "맞힌 풀이는 '풀이 보기'의 모범 풀이와 비교해 보세요."));
   afterSolved(block);
   return block;
 }
@@ -841,7 +841,8 @@ function setupPad(pane) {
       <button class="btn small" type="button" data-undo>되돌리기</button>
       <button class="btn small" type="button" data-clear>모두 지우기</button></div>
     <div class="pad-wrap notebook"><canvas class="pad" aria-label="풀이를 쓰는 칸"></canvas><p class="pad-empty">여기에 펜이나 손가락으로 풀이를 써 주세요</p></div>
-    <div class="ask-row pad-grow"><button class="btn small" type="button" data-grow>⬇ 풀이칸 넓히기</button><p class="note" data-info></p></div>
+    <div class="ask-row pad-grow"><button class="btn small" type="button" data-grow>⬇ 풀이칸 넓히기</button><button class="btn small" type="button" data-kb aria-expanded="false">⌨ 키보드</button><p class="note" data-info></p></div>
+    <div class="kb-area" hidden><label class="note" for="type-sol">키보드로 쓴 풀이 (손글씨와 함께 확인돼요)</label><textarea id="type-sol" class="type-sol" rows="4" spellcheck="false" autocomplete="off" placeholder="예) f(x) = 2x + 1/3"></textarea><div data-kbd></div></div>
     <div class="pen-ans"><div class="label">정답 적기</div><div data-ans></div></div>
     <div data-res aria-live="polite"></div>`;
   const wrap = $(".pad-wrap", pane), cv = $("canvas", wrap), ctx = cv.getContext("2d"), empty = $(".pad-empty", wrap), info = $("[data-info]", pane);
@@ -882,6 +883,14 @@ function setupPad(pane) {
   er.addEventListener("click", () => setEraser(!eraser));
   $("[data-undo]", pane).addEventListener("click", () => { const a = undo.pop(); if (!a) return; if (a.add) { const i = strokes.lastIndexOf(a.add); if (i >= 0) strokes.splice(i, 1); } else a.removed.slice().reverse().forEach(({ s, i }) => strokes.splice(Math.min(i, strokes.length), 0, s)); redraw(); });
   $("[data-clear]", pane).addEventListener("click", () => { if (!strokes.length) return; undo.push({ removed: strokes.map((s, i) => ({ s, i })).reverse() }); strokes.length = 0; redraw(); });
+  // 키보드: 누르면 타자 풀이 칸 + 수학 키보드가 열림
+  const kbArea = $(".kb-area", pane), typed = $(".type-sol", pane), kbBtn = $("[data-kb]", pane);
+  $("[data-kbd]", pane).append(mathKeyboard(typed));
+  kbBtn.addEventListener("click", () => {
+    const on = kbArea.hidden; kbArea.hidden = !on; kbBtn.setAttribute("aria-expanded", on);
+    typed.setAttribute("inputmode", on ? "none" : "text");   // 화면 키보드를 쓰는 동안 휴대폰 자판은 안 뜨게
+    if (on) { typed.focus({ preventScroll: true }); kbArea.scrollIntoView({ behavior: RM ? "auto" : "smooth", block: "nearest" }); }
+  });
   // 풀이가 길면 칸을 아래로 넓힘 (쓴 획은 그대로)
   $("[data-grow]", pane).addEventListener("click", () => {
     wrap.style.height = Math.min(wrap.offsetHeight + 320, 3000) + "px";
@@ -889,20 +898,69 @@ function setupPad(pane) {
   });
   // 틀린 풀이 확인용 사진: 흰 바탕에 획만, 글씨가 있는 곳만 잘라서 2배 크기로
   function snapshot() {
-    if (!strokes.length) return null;
-    const pts = strokes.flatMap(s => s.pts), pad = 24, sc = 2;
-    const x0 = Math.max(0, Math.min(...pts.map(p => p[0])) - pad), y0 = Math.max(0, Math.min(...pts.map(p => p[1])) - pad);
-    const x1 = Math.max(...pts.map(p => p[0])) + pad, y1 = Math.max(...pts.map(p => p[1])) + pad;
-    const c = document.createElement("canvas"); c.width = Math.round((x1 - x0) * sc); c.height = Math.round((y1 - y0) * sc);
+    const text = typed.value.replace(/\s+$/, ""), lines = text ? text.split("\n") : [];
+    if (!strokes.length && !lines.length) return null;
+    const pad = 24, sc = 2, LH = 30, FONT = '20px "IBM Plex Sans KR", "Malgun Gothic", sans-serif';
+    let x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    if (strokes.length) {
+      const pts = strokes.flatMap(s => s.pts);
+      x0 = Math.max(0, Math.min(...pts.map(p => p[0])) - pad); y0 = Math.max(0, Math.min(...pts.map(p => p[1])) - pad);
+      x1 = Math.max(...pts.map(p => p[0])) + pad; y1 = Math.max(...pts.map(p => p[1])) + pad;
+    }
+    const m = document.createElement("canvas").getContext("2d"); m.font = FONT;
+    const tw = lines.length ? Math.max(...lines.map(l => m.measureText(l).width)) + pad * 2 : 0, th = lines.length ? lines.length * LH + pad : 0;
+    const W = Math.max(x1 - x0, tw, 200), H = (y1 - y0) + th;
+    const c = document.createElement("canvas"); c.width = Math.round(W * sc); c.height = Math.round(H * sc);
     const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
-    g.setTransform(sc, 0, 0, sc, -x0 * sc, -y0 * sc);
-    strokes.forEach(s => drawStroke(g, s, FALLBACK));
+    if (strokes.length) { g.setTransform(sc, 0, 0, sc, -x0 * sc, -y0 * sc); strokes.forEach(s => drawStroke(g, s, FALLBACK)); }
+    if (lines.length) {   // 키보드로 쓴 줄은 손글씨 아래에
+      g.setTransform(sc, 0, 0, sc, 0, 0); g.font = FONT; g.fillStyle = "#1c2540"; g.textBaseline = "top";
+      lines.forEach((l, i) => g.fillText(l, pad, (y1 - y0) + pad / 2 + i * LH));
+    }
     return { url: c.toDataURL("image/png") };
   }
   // 풀이 아래 정답 칸 → 틀렸을 때만 '틀린 풀이 확인하기'(실험판 AI)가 나옴
   const chk = checkBox(pane, async () => snapshot(), { gated: true });
   buildAnswer($("[data-ans]", pane), { result: $("[data-res]", pane), compact: true, onResult: ok => chk.open(!ok) });
   return { resize };
+}
+// ---------- 수학 키보드 (풀이 쓰기의 '⌨ 키보드') ----------
+// 탭: 숫자 / 영어 / 기호. 모든 탭 아래에 자주 쓰는 줄(제곱, + − × ÷ = 괄호, 분수)과 조작 줄(◀ ▶ 띄어쓰기 줄바꿈 지우기)
+const KB_COMMON = ["^", "²", "+", "-", "×", "÷", "=", "(", ")", "/"];
+const KB_TABS = {
+  "숫자": ["7", "8", "9", "√", "π", "4", "5", "6", "³", "±", "1", "2", "3", "<", ">", "0", ".", ",", "≤", "≥"],
+  "영어": "qwertyuiopasdfghjklzxcvbnm".split(""),
+  "기호": ["{", "}", "[", "]", "|", "≠", "≈", "→", "⇔", "∴", "∈", "⊂", "∩", "∪", "∅", "ᶜ", "∼", "∘", "⁻¹", "∞", "°", "Σ", "lim ", "log ", "sin ", "cos ", "tan "]
+};
+const KB_LABEL = { "^": "xⁿ", "²": "x²", "-": "−", "lim ": "lim", "log ": "log", "sin ": "sin", "cos ": "cos", "tan ": "tan", "ᶜ": "Aᶜ", "⁻¹": "f⁻¹" };
+function mathKeyboard(ta) {
+  let tab = "숫자", upper = false;
+  const box = h("div", { class: "mkb", role: "group", "aria-label": "수학 키보드" });
+  const tabs = h("div", { class: "mkb-tabs", role: "tablist" }), keys = h("div", { class: "mkb-keys" });
+  const ins = t => { const a = ta.selectionStart ?? ta.value.length, b = ta.selectionEnd ?? a; ta.setRangeText(t, a, b, "end"); ta.dispatchEvent(new Event("input")); };
+  const move = d => { const a = Math.max(0, Math.min(ta.value.length, (ta.selectionStart ?? 0) + d)); ta.setSelectionRange(a, a); };
+  const key = (label, fn, cls = "", aria) => {
+    const b = h("button", { type: "button", class: "mkb-k " + cls, "aria-label": aria || label }, label);
+    b.addEventListener("pointerdown", e => e.preventDefault());   // 글 쓰는 자리(커서)를 잃지 않게
+    b.addEventListener("click", () => { fn(); ta.focus({ preventScroll: true }); });
+    return b;
+  };
+  const draw = () => {
+    tabs.innerHTML = ""; keys.innerHTML = "";
+    Object.keys(KB_TABS).forEach(t => { const b = key(t, () => { tab = t; draw(); }, "mkb-tab", t + " 탭"); b.setAttribute("role", "tab"); b.setAttribute("aria-selected", t === tab); tabs.append(b); });
+    const grid = h("div", { class: "mkb-grid mkb-" + (tab === "영어" ? "abc" : "sym") });
+    if (tab === "영어") grid.append(key(upper ? "⇩ abc" : "⇧ ABC", () => { upper = !upper; draw(); }, "mkb-wide", upper ? "소문자" : "대문자"));
+    KB_TABS[tab].forEach(c => { const t = tab === "영어" && upper ? c.toUpperCase() : c; grid.append(key(KB_LABEL[t] || t, () => ins(t), "", KB_LABEL[t] || t)); });
+    const common = h("div", { class: "mkb-grid mkb-common" });
+    KB_COMMON.forEach(c => common.append(key(KB_LABEL[c] || c, () => ins(c), "mkb-op", KB_LABEL[c] || c)));
+    const ctrl = h("div", { class: "mkb-grid mkb-ctrl" },
+      key("◀", () => move(-1), "", "왼쪽으로"), key("▶", () => move(1), "", "오른쪽으로"),
+      key("띄어쓰기", () => ins(" "), "mkb-space"), key("↵", () => ins("\n"), "", "줄 바꾸기"),
+      key("⌫", () => { const a = ta.selectionStart ?? 0, b = ta.selectionEnd ?? 0; if (a !== b) ta.setRangeText("", a, b, "end"); else if (a > 0) ta.setRangeText("", a - 1, a, "end"); }, "mkb-del", "지우기"));
+    keys.append(grid, common, ctrl);
+  };
+  draw(); box.append(tabs, keys);
+  return box;
 }
 // 사진: 긴 변 1280px, JPEG 0.72 로 줄여서 저장 (휴대폰 원본 3~10MB → 보통 100~250KB)
 const PHOTO_MAX = 1280, PHOTO_Q = 0.72;
@@ -925,17 +983,20 @@ function setupPhoto(pane) {
   pane.innerHTML = `<div class="ask-row"><label class="btn">카메라로 찍기<input type="file" accept="image/*" capture="environment" hidden></label><label class="btn">앨범에서 고르기<input type="file" accept="image/*" hidden></label></div>
     <img class="photo-prev" alt="제출할 풀이 사진" hidden><p class="note" data-size hidden></p>
     <p class="note">풀이 전체가 보이게, 밝은 곳에서 위에서 내려다보고 찍어 주세요. 사진은 글씨가 읽히는 크기까지 줄여서 저장해요.</p>
-    <div class="ask-row"><button class="btn primary" type="button" data-send disabled>선생님께 제출</button></div><p class="status" aria-live="polite"></p>`;
-  const img = $(".photo-prev", pane), send = $("[data-send]", pane), status = $(".status", pane), note = $("[data-size]", pane);
+    <p class="status" aria-live="polite"></p>
+    <div class="pen-ans"><div class="label">정답 적기</div><div data-ans></div></div>
+    <div data-res aria-live="polite"></div>`;
+  const img = $(".photo-prev", pane), status = $(".status", pane), note = $("[data-size]", pane);
   let photo = null, url = null;
   pane.querySelectorAll("input[type=file]").forEach(inp => inp.addEventListener("change", async e => {
     const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return;
     status.textContent = "사진을 줄이는 중이에요...";
-    try { photo = await shrinkPhoto(f); if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(photo.blob); img.src = url; img.hidden = false; note.textContent = `제출할 사진 ${photo.w}×${photo.h} · ${fmt(photo.blob.size)} (원본 ${fmt(f.size)})`; note.hidden = false; send.disabled = false; status.textContent = ""; }
+    try { photo = await shrinkPhoto(f); if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(photo.blob); img.src = url; img.hidden = false; note.textContent = `제출할 사진 ${photo.w}×${photo.h} · ${fmt(photo.blob.size)} (원본 ${fmt(f.size)})`; note.hidden = false; status.textContent = ""; }
     catch (err) { status.textContent = "이 사진은 열 수 없어요. 다른 사진을 골라 주세요."; }
   }));
-  send.addEventListener("click", async () => { if (!photo) return; send.disabled = true; try { submitSolution("photo", await toDataURL(photo.blob), photo.blob.size, status); } catch (e) { status.textContent = "제출하지 못했어요. 다시 눌러 주세요."; } finally { send.disabled = false; } });
-  checkBox(pane, async () => photo ? { url: await toDataURL(photo.blob) } : null);
+  // 사진 아래 정답 칸 → 틀렸을 때만 '틀린 풀이 확인하기'(실험판 AI)
+  const chk = checkBox(pane, async () => photo ? { url: await toDataURL(photo.blob) } : null, { gated: true });
+  buildAnswer($("[data-ans]", pane), { result: $("[data-res]", pane), compact: true, onResult: ok => chk.open(!ok) });
 }
 // ---------- 틀린 풀이 확인 (실험판: Sonnet 이 손풀이 사진에서 틀린 곳을 찾아 빨갛게 표시) ----------
 function checkBox(pane, getShot, opt = {}) {
