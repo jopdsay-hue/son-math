@@ -670,10 +670,10 @@ async function askTeacher(ta, btn, status, step, makeBlock) {
 }
 // 실험판: 내 컴퓨터의 claude -p 로 답 받기 (같은 문제에서는 앞 대화를 이어서 기억). 성공하면 답 줄 배열을 돌려줌
 // 답 기다리는 동안: 색이 흐르며 차오르는 막대 + 기다린 초. 걸리는 시간을 몰라서 90% 근처까지만 천천히 차고, 답이 오면 100%
-function waitBar() {
+function waitBar(label = "선생님이 답을 쓰는 중이에요… ") {
   const sec = h("span", { class: "sec" }, "0초");
   const fill = h("div", { class: "fill" });
-  const node = h("div", { class: "aiwait", role: "status" }, h("p", { class: "note" }, "선생님이 답을 쓰는 중이에요… ", sec), h("div", { class: "aibar", "aria-hidden": "true" }, fill));
+  const node = h("div", { class: "aiwait", role: "status" }, h("p", { class: "note" }, label, sec), h("div", { class: "aibar", "aria-hidden": "true" }, fill));
   const t0 = Date.now();
   const tick = () => { const e = Date.now() - t0; sec.textContent = Math.floor(e / 1000) + "초"; fill.style.width = (90 * (1 - Math.exp(-e / 5000))).toFixed(1) + "%"; };
   tick(); const timer = setInterval(tick, 200);
@@ -886,6 +886,19 @@ function setupPad(pane) {
     const r = cv.getBoundingClientRect(), data = { w: Math.round(r.width), h: Math.round(r.height), strokes: JSON.parse(JSON.stringify(strokes)) };
     submitSolution("pen", JSON.stringify(data), bytes(data), status);
   });
+  // 틀린 풀이 확인용 사진: 흰 바탕에 획만, 글씨가 있는 곳만 잘라서 2배 크기로
+  function snapshot() {
+    if (!strokes.length) return null;
+    const pts = strokes.flatMap(s => s.pts), pad = 24, sc = 2;
+    const x0 = Math.max(0, Math.min(...pts.map(p => p[0])) - pad), y0 = Math.max(0, Math.min(...pts.map(p => p[1])) - pad);
+    const x1 = Math.max(...pts.map(p => p[0])) + pad, y1 = Math.max(...pts.map(p => p[1])) + pad;
+    const c = document.createElement("canvas"); c.width = Math.round((x1 - x0) * sc); c.height = Math.round((y1 - y0) * sc);
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+    g.setTransform(sc, 0, 0, sc, -x0 * sc, -y0 * sc);
+    strokes.forEach(s => drawStroke(g, s, FALLBACK));
+    return { url: c.toDataURL("image/png") };
+  }
+  checkBox(pane, async () => snapshot());
   return { resize };
 }
 // 사진: 긴 변 1280px, JPEG 0.72 로 줄여서 저장 (휴대폰 원본 3~10MB → 보통 100~250KB)
@@ -893,7 +906,8 @@ const PHOTO_MAX = 1280, PHOTO_Q = 0.72;
 async function shrinkPhoto(f) {
   const src = URL.createObjectURL(f);
   try {
-    const im = new Image(); im.src = src; await im.decode();
+    const im = new Image();
+    await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = src; });   // decode() 는 화면이 안 보일 때 멈출 수 있어 onload 로
     const k = Math.min(1, PHOTO_MAX / Math.max(im.naturalWidth, im.naturalHeight));
     const w = Math.round(im.naturalWidth * k), hh = Math.round(im.naturalHeight * k);
     const c = document.createElement("canvas"); c.width = w; c.height = hh;
@@ -918,6 +932,84 @@ function setupPhoto(pane) {
     catch (err) { status.textContent = "이 사진은 열 수 없어요. 다른 사진을 골라 주세요."; }
   }));
   send.addEventListener("click", async () => { if (!photo) return; send.disabled = true; try { submitSolution("photo", await toDataURL(photo.blob), photo.blob.size, status); } catch (e) { status.textContent = "제출하지 못했어요. 다시 눌러 주세요."; } finally { send.disabled = false; } });
+  checkBox(pane, async () => photo ? { url: await toDataURL(photo.blob) } : null);
+}
+// ---------- 틀린 풀이 확인 (실험판: Sonnet 이 손풀이 사진에서 틀린 곳을 찾아 빨갛게 표시) ----------
+function checkBox(pane, getShot) {
+  const btn = h("button", { type: "button", class: "btn chk-btn" }, "🔍 틀린 풀이 확인");
+  const status = h("p", { class: "status", "aria-live": "polite" }), res = h("div", { class: "chk-res", "aria-live": "polite" });
+  const wrap = h("div", { class: "chk", hidden: "" }, h("div", { class: "ask-row" }, btn), status, res);
+  pane.append(wrap);
+  AIREADY.then(ok => { wrap.hidden = !ok; });   // AI 서버(실험판)에서만 보임
+  btn.addEventListener("click", async () => {
+    let shot = null; try { shot = await getShot(); } catch (e) {}
+    if (!shot) { status.textContent = "먼저 풀이를 쓰거나 사진을 골라 주세요."; return; }
+    status.textContent = ""; btn.disabled = true; res.innerHTML = "";
+    const wait = waitBar("틀린 곳을 찾는 중이에요… "); res.append(wait.node); scrollTo(res);
+    try {
+      const image = await gridify(shot.url);
+      const r = await fetch("api/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: KEY, image }) });
+      const j = await r.json().catch(() => ({}));
+      await wait.done(r.ok && !!j.verdict);
+      if (!r.ok || !j.verdict) { res.append(h("p", { class: "status" }, j.error || "확인하지 못했어요. 다시 눌러 주세요.")); return; }
+      state.checks = [...(state.checks || []), { at: new Date().toISOString(), verdict: j.verdict, n: (j.errors || []).length, secs: j.secs }];
+      showCheck(res, shot.url, j);
+    } catch (e) {
+      await wait.done(false);
+      res.append(h("p", { class: "status" }, "AI 서버에 연결하지 못했어요. server.py 창이 켜져 있는지 확인해 주세요."));
+    } finally { btn.disabled = false; }
+  });
+}
+// AI 에게 보낼 사진: 위치를 말하기 쉽게 연한 눈금(0~100)을 그려 넣음 (화면에는 원래 사진만 보여 줌)
+function gridify(url) {
+  return new Promise((ok, no) => {
+    const im = new Image();
+    im.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(im.width, im.height)), w = Math.round(im.width * k), hh = Math.round(im.height * k);
+      const c = document.createElement("canvas"); c.width = w; c.height = hh;
+      const g = c.getContext("2d"); g.drawImage(im, 0, 0, w, hh);
+      g.strokeStyle = "rgba(0,120,255,.28)"; g.lineWidth = 1; g.fillStyle = "rgba(0,110,255,.75)";
+      g.font = `${Math.max(11, Math.round(Math.min(w, hh) / 45))}px sans-serif`;
+      for (let t = 10; t < 100; t += 10) {
+        const x = w * t / 100, y = hh * t / 100;
+        g.beginPath(); g.moveTo(x, 0); g.lineTo(x, hh); g.moveTo(0, y); g.lineTo(w, y); g.stroke();
+        g.fillText(String(t), x + 2, 12); g.fillText(String(t), 2, y - 2);
+      }
+      ok(c.toDataURL("image/jpeg", 0.85));
+    };
+    im.onerror = no; im.src = url;
+  });
+}
+// 결과: 사진 위에 틀린 곳을 반투명 빨간 네모로, 누르면 작은 팝업에 맞는 풀이
+function showCheck(res, url, j) {
+  const errs = j.errors || [];
+  const head = { "정답": "틀린 곳이 없어요!", "부분": "거의 맞았어요. 고칠 곳을 확인해 보세요.", "오답": `틀린 곳 ${errs.length}군데를 찾았어요`, "판단불가": "글씨를 읽기 어려워요. 더 크게, 밝게 다시 찍어 주세요." }[j.verdict] || "";
+  res.append(h("p", { class: "verdict " + (j.verdict === "정답" ? "correct" : j.verdict === "판단불가" ? "sent" : "wrong") }, head));
+  if (j.summary) res.append(h("p", { class: "summary" }, j.summary));
+  const stage = h("div", { class: "chk-stage" }, h("img", { src: url, alt: "내 풀이" }));
+  res.append(stage);
+  const list = h("ol", { class: "chk-list" }), pops = [];
+  const open = k => pops.forEach((p, i) => {
+    const on = i === k && p.pop.hidden;
+    p.pop.hidden = !on; p.box && p.box.classList.toggle("on", on);
+    if (on && !p.played) { p.played = true; play(p.items); }
+  });
+  errs.forEach((e, k) => {
+    const pop = h("div", { class: "chk-pop", role: "dialog", "aria-label": `${k + 1}번 맞는 풀이`, hidden: "" },
+      h("div", { class: "label" }, `${k + 1} · 맞는 풀이`), h("p", { class: "chk-what" }, handText(e.what)));
+    const items = writeLines(linesBox(pop), e.fix && e.fix.length ? e.fix : ["(맞는 풀이를 받지 못했어요)"], `chk${Date.now()}-${k}-`);
+    let box = null;
+    if (e.box) {
+      const [x0, y0, x1, y1] = e.box;
+      box = h("button", { type: "button", class: "chk-box", style: `left:${x0}%;top:${y0}%;width:${x1 - x0}%;height:${y1 - y0}%`, "aria-label": `틀린 곳 ${k + 1}: ${e.what}`, onclick: () => open(k) }, h("span", { class: "chk-n" }, String(k + 1)));
+      pop.setAttribute("style", y1 <= 62 ? `top:calc(${y1}% + 6px)` : `bottom:calc(${100 - y0}% + 6px)`);   // 가로는 사진 폭에 맞춤 (CSS)
+      stage.append(box, pop);
+    } else res.append(pop);   // 위치를 못 받으면 사진 아래에
+    pops.push({ pop, box, items, played: false });
+    list.append(h("li", {}, h("button", { type: "button", class: "chk-item", onclick: () => open(k) }, handText(e.what))));
+  });
+  if (errs.length) { res.append(list); open(0); }
+  res.append(aiWarn());
 }
 
 // ---------- 풀이 단계 ----------
