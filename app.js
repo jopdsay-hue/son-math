@@ -944,6 +944,8 @@ function checkBox(pane, getShot) {
   btn.addEventListener("click", async () => {
     let shot = null; try { shot = await getShot(); } catch (e) {}
     if (!shot) { status.textContent = "먼저 풀이를 쓰거나 사진을 골라 주세요."; return; }
+    const day = new Date().toISOString().slice(0, 10), used = store.get("chk-" + KEY, {});
+    if ((used[day] || 0) >= CHECK_DAILY) { status.textContent = `이 문제는 오늘 ${CHECK_DAILY}번 확인했어요. 풀이 보기로 단계를 확인하거나 내일 다시 해 봐요.`; return; }
     status.textContent = ""; btn.disabled = true; res.innerHTML = "";
     const wait = waitBar("틀린 곳을 찾는 중이에요… "); res.append(wait.node); scrollTo(res);
     try {
@@ -953,6 +955,7 @@ function checkBox(pane, getShot) {
       await wait.done(r.ok && !!j.verdict);
       if (!r.ok || !j.verdict) { res.append(h("p", { class: "status" }, j.error || "확인하지 못했어요. 다시 눌러 주세요.")); return; }
       state.checks = [...(state.checks || []), { at: new Date().toISOString(), verdict: j.verdict, n: (j.errors || []).length, secs: j.secs }];
+      if (!j.cached) store.set("chk-" + KEY, { [day]: (used[day] || 0) + 1 });   // 오늘 날짜만 남김
       showCheck(res, shot.url, j);
     } catch (e) {
       await wait.done(false);
@@ -960,12 +963,14 @@ function checkBox(pane, getShot) {
     } finally { btn.disabled = false; }
   });
 }
+// 비용 절약: 사진 토큰은 넓이에 비례 → 긴 변 1100px 로 줄여 보냄 (글씨는 충분히 읽힘)
+const CHECK_MAX = 1100, CHECK_DAILY = 10;   // 문제당 하루 확인 횟수 (같은 사진 다시 누르기는 서버가 저장해 둔 결과라 세지 않음)
 // AI 에게 보낼 사진: 위치를 말하기 쉽게 연한 눈금(0~100)을 그려 넣음 (화면에는 원래 사진만 보여 줌)
 function gridify(url) {
   return new Promise((ok, no) => {
     const im = new Image();
     im.onload = () => {
-      const k = Math.min(1, 1600 / Math.max(im.width, im.height)), w = Math.round(im.width * k), hh = Math.round(im.height * k);
+      const k = Math.min(1, CHECK_MAX / Math.max(im.width, im.height)), w = Math.round(im.width * k), hh = Math.round(im.height * k);
       const c = document.createElement("canvas"); c.width = w; c.height = hh;
       const g = c.getContext("2d"); g.drawImage(im, 0, 0, w, hh);
       g.strokeStyle = "rgba(0,120,255,.28)"; g.lineWidth = 1; g.fillStyle = "rgba(0,110,255,.75)";
