@@ -275,14 +275,8 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,a:focus-visible,
 .ask.teacher-ask textarea{border-color:var(--accent);background:var(--paper)}
 .ask.teacher-ask .ask-row .btn{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 @keyframes askin{0%{box-shadow:0 0 0 1px var(--accent),0 0 0 0 rgba(40,96,196,.45)}60%{box-shadow:0 0 0 1px var(--accent),0 0 0 10px rgba(40,96,196,0)}100%{box-shadow:0 0 0 1px var(--accent)}}
-/* 문제 보기 팝업: 30% 투명해서 아래 풀이가 비쳐 보이게 */
-.peek-back{background:transparent}
-.peek-pop>.card{background:rgb(255 255 255 / .7)}
-.peek-pop .box{background:rgb(238 241 246 / .55)}
-:root[data-theme="dark"] .peek-pop>.card{background:rgb(22 30 43 / .7)}
-:root[data-theme="dark"] .peek-pop .box{background:rgb(15 20 28 / .5)}
-@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .peek-pop>.card{background:rgb(22 30 43 / .7)} :root:not([data-theme="light"]) .peek-pop .box{background:rgb(15 20 28 / .5)} }
-.peek-pop{box-shadow:0 8px 24px rgba(0,0,0,.18)}
+/* 문제 보기 팝업: 기존보다 20% 작게 (불투명) */
+.peek-pop{transform:scale(.8);transform-origin:top center}
 /* 풀이 쓰는 칸: 노트 (줄 + 왼쪽 빨간 여백선 + 위쪽 스프링 구멍) */
 .pad-wrap.notebook{background-color:#fffef8;background-image:linear-gradient(90deg,transparent 52px,rgb(222 92 92 / .55) 52px,rgb(222 92 92 / .55) 54px,transparent 54px),repeating-linear-gradient(180deg,transparent 0 33px,#cfdcef 33px 34px);background-position:0 0,0 30px;border-color:#d9d4c3}
 .pad-wrap.notebook::before{content:"";position:absolute;left:0;right:0;top:0;height:24px;background:radial-gradient(circle at 50% 50%,var(--bg) 0 5px,#c9c3b0 5.5px 6.5px,transparent 7px) 10px 0/30px 24px repeat-x;border-bottom:1px solid #e6e0cd;pointer-events:none;z-index:1}
