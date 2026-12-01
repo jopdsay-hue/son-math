@@ -382,7 +382,8 @@ async function listPage(only) {
   document.title = "손풀이 수학 · 고1 공통수학2";
   await loadOnce("data/index.js");
   const S = window.__I || [];
-  app.innerHTML = "";
+  app.innerHTML = ""; app.classList.remove("prob");
+  if (peekOff) { peekOff(); peekOff = null; }
   const all = S.flatMap(s => s.items), done = all.filter(p => (statusOf(p.k) || {}).st === "ok").length;
   app.append(h("header", {},
     h("div", { class: "eyebrow" }, "고1 2학기 기말 · 공통수학2 (명제 ~ 유리·무리함수)"),
@@ -419,9 +420,12 @@ async function problemPage(key) {
     prev ? h("a", { class: "btn small", href: `#${prev.k}` }, `← ${prev.n}번`) : h("span"),
     h("a", { class: "btn small", href: `#set=${SET.id}` }, "목록"),
     next ? h("a", { class: "btn small", href: `#${next.k}` }, `${next.n}번 →`) : h("span"));
-  app.innerHTML = "";
+  app.innerHTML = ""; app.classList.add("prob");
   app.append(nav());
   app.append(h("header", {}, h("div", { class: "eyebrow" }, `${SET.name} · ${P.n}번 · ${P.unit}${P.pt ? ` · ${P.pt}점` : ""}`), h("h1", {}, P.title)));
+  // 화면 배치: 좁으면 한 줄(문제 → 탭), 넓으면 왼쪽 문제 고정 + 오른쪽 탭
+  const colQ = h("div", { class: "col-q" }), colS = h("div", { class: "col-s" });
+  app.append(h("div", { class: "layout" }, colQ, colS));
   // 문제 카드
   const card = h("section", { class: "card", "aria-labelledby": "ptitle" }, h("div", { class: "label", id: "ptitle" }, "문제"));
   card.append(h("p", { class: "statement", html: tex(P.q) }));
@@ -455,13 +459,17 @@ async function problemPage(key) {
     ids.forEach(id => chips.append(h("button", { type: "button", class: "chip", onclick: () => openConcept(id), html: `${esc(C[id].name)}<small>${esc(C[id].lv)}</small>` })));
     card.append(h("div", { class: "label" }, "필요한 개념 · 눌러서 보기"), chips);
   }
-  app.append(card);
+  colQ.append(card);
   setupPeek(card, bodyNodes);
-  app.append(solveCard());
-  // 풀이 단계
-  const toc = h("div", { class: "toc-list", id: "toc" });
-  const tocNote = h("p", { class: "note" }, "처음이라면 1단계부터, 앞부분을 안다면 막히는 단계부터 고르세요.");
-  const tocCard = h("section", { class: "card", "aria-labelledby": "ttitle" }, h("div", { class: "label", id: "ttitle" }, "풀이 단계 · 어디서부터 볼까요?"));
+  // 문제 아래 탭: 직접 풀기 | 풀이 보기 (하나만 보여서 화면이 짧아짐)
+  const tabs = h("div", { class: "seg main-tabs", role: "tablist", "aria-label": "문제 공부 방법" });
+  const panes = { solve: h("div", { class: "tabpane", id: "pane-solve", role: "tabpanel", "aria-labelledby": "mt-solve" }), steps: h("div", { class: "tabpane", id: "pane-steps", role: "tabpanel", "aria-labelledby": "mt-steps", hidden: "" }) };
+  [["solve", "직접 풀기"], ["steps", "풀이 보기"]].forEach(([m, label]) => tabs.append(h("button", { type: "button", role: "tab", id: "mt-" + m, "data-tab": m, "aria-selected": m === "solve" ? "true" : "false", "aria-controls": "pane-" + m, onclick: () => showTab(m) }, label)));
+  panes.solve.append(solveCard());
+  // 풀이 보기: 위에 단계 진행 막대, 아래에 지금 단계 하나만
+  const toc = h("div", { class: "stepper", id: "toc", role: "list" });
+  const tocNote = h("p", { class: "note" }, "번호를 누르면 그 단계로 가요.");
+  const tocCard = h("section", { class: "card stepbar", "aria-label": "풀이 단계" });
   // 빠른풀이가 있는 문제: 기본풀이 / 빠른풀이 고르기
   if (P.fast && (P.fast.steps || []).length) {
     const seg = h("div", { class: "seg modes", role: "tablist", "aria-label": "풀이 종류" });
@@ -471,9 +479,9 @@ async function problemPage(key) {
     tocCard.append(seg);
   }
   tocCard.append(toc, tocNote);
-  app.append(tocCard);
-  flow = h("div", { id: "flow" }); app.append(flow);
-  app.append(faqCard());
+  flow = h("div", { id: "flow" });
+  panes.steps.append(tocCard, flow);
+  colS.append(tabs, panes.solve, panes.steps, faqCard());
   app.append(nav());
   buildToc(toc);
   // 손글씨 폭을 정확히 재려면 쓰는 한글 글자를 먼저 받아 둠 (구글 폰트가 필요한 조각만 받음)
@@ -518,13 +526,19 @@ function resetState() {
   state = { problem: KEY, startedAt: new Date().toISOString(), startStep: null, steps: [], conceptsViewed: [], answerChecks: [] };
   resetSteps();
 }
+// 미니퀴즈 난이도 사다리 (낮을수록 쉬움): 개념 쉬움 0 < 단계 쉬움 1 < 단계 보통 2 < 개념 보통 3 < 개념 어려움 4
+const RANK_NAME = ["기초 개념", "이 단계 · 쉬움", "이 단계 · 보통", "개념 · 보통", "개념 · 어려움"];
 function resetSteps() {
-  state.steps = P.steps.map((s, i) => ({ step: i + 1, seen: false, understood: false, helpLevel: 0, faqViewed: [], quizzes: [] }));
-  runtime = P.steps.map(s => {
-    const pool = (s.c || []).flatMap(id => (C[id] && C[id].qz || []).map((q, k) => ({ ...q, key: id + k })));
-    return { pool, used: new Set(), lastQuiz: null, quizOpen: false, busy: false, done: false };
+  state.steps = P.steps.map((s, i) => ({ step: i + 1, seen: false, understood: false, helpLevel: 0, dunno: 0, faqViewed: [], quizzes: [] }));
+  runtime = P.steps.map((s, i) => {
+    const pool = [
+      ...(s.qz || []).map((q, k) => ({ ...q, key: `s${i}-${k}`, rank: q.lv === 1 ? 1 : 2, own: true })),
+      ...(s.c || []).flatMap(id => (C[id] && C[id].qz || []).map((q, k) => ({ ...q, key: id + k, rank: [0, 0, 3, 4][q.lv] ?? 3 })))];
+    return { pool, used: new Set(), lastQuiz: null, lastResult: null, quizOpen: false, busy: false };
   });
+  arts = [];
 }
+let arts = [];   // 단계별 카드 (한 번 만든 카드는 보관해 두고 단계를 오갈 때 다시 보여 줌)
 // 기본풀이(base) ↔ 빠른풀이(fast) 바꾸기: 지금 보는 단계 목록만 바꿔 끼움
 let MODE = "base";
 function setMode(m) {
@@ -536,7 +550,15 @@ function setMode(m) {
   flow.innerHTML = "";
   document.querySelectorAll(".seg.modes button").forEach(b => b.setAttribute("aria-selected", b.dataset.mode === m ? "true" : "false"));
   const note = toc.nextElementSibling;
-  if (note) note.textContent = m === "fast" ? "빠른풀이는 시험장에서 빨리 푸는 방법이에요. 기본풀이를 이해한 뒤 보면 좋아요." : "처음이라면 1단계부터, 앞부분을 안다면 막히는 단계부터 고르세요.";
+  if (note) note.textContent = m === "fast" ? "빠른풀이는 시험장에서 빨리 푸는 방법이에요. 기본풀이를 이해한 뒤 보면 좋아요." : "번호를 누르면 그 단계로 가요.";
+  if (!$("#pane-steps").hidden) startAt(0);
+}
+// 문제 아래 탭: 직접 풀기 | 풀이 보기. 풀이 보기를 처음 열면 1단계부터
+function showTab(m) {
+  document.querySelectorAll(".main-tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === m ? "true" : "false"));
+  $("#pane-solve").hidden = m !== "solve"; $("#pane-steps").hidden = m !== "steps";
+  if (m === "solve" && pad) pad.resize();
+  if (m === "steps" && current === -1 && !arts.length) startAt(0);
 }
 // ---------- 꿀팁 · 변형 퀴즈 · 꼬리 질문 ----------
 function tipOf(ref) {
@@ -587,9 +609,9 @@ function variantQuizzes(parent) {
   };
   next();
 }
-// 꼬리 질문 카드 (문제 화면 아래, 언제든)
+// 자주 묻는 질문 카드 (오른쪽 아래, 언제든). 선생님께 질문은 단계 안에서 '또 모르겠어요' 뒤에만 열림
 function faqCard() {
-  const card = h("section", { class: "card", "aria-labelledby": "qtitle" }, h("div", { class: "label", id: "qtitle" }, "궁금한 점 · 꼬리 질문"));
+  const card = h("section", { class: "card", "aria-labelledby": "qtitle" }, h("div", { class: "label", id: "qtitle" }, "자주 묻는 질문 · 눌러서 보기"));
   const list = h("div", { class: "chips" }), out = h("div", { class: "extra" });
   (P.faq || []).forEach((f, n) => {
     const b = h("button", { type: "button", class: "chip", "aria-pressed": "false" }, f.q);
@@ -605,15 +627,7 @@ function faqCard() {
     list.append(b);
   });
   card.append(list, out);
-  // 질문 칸은 언제나 보임. 실험판이면 바로 답하고, 홈페이지에서는 기기에 남기기만 함
-  AIREADY.then(ok => {
-    const ta = h("textarea", { id: "tq-all", maxlength: "300", placeholder: "이 문제에서 궁금한 것을 적어 주세요" });
-    const status = h("p", { class: "status", "aria-live": "polite" });
-    const b = h("button", { type: "button", class: "btn primary" }, "선생님께 질문 남기기");
-    b.addEventListener("click", () => askTeacher(ta, b, status, null, q => { const block = h("div", { class: "block faqcard aicard" }, h("div", { class: "label" }, "선생님 답"), h("p", { class: "asked" }, "질문: " + q)); out.prepend(block); return block; }));
-    const has = (P.faq || []).length, tail = ok ? " 바로 답해 줘요." : "";
-    card.append(h("div", { class: "ask" }, h("label", { class: "note", for: "tq-all" }, (has ? "목록에 없는 질문은 선생님께 남겨 주세요." : "궁금한 점은 선생님께 남겨 주세요.") + tail), ta, h("div", { class: "ask-row" }, b), status));
-  });
+  if (!(P.faq || []).length) card.hidden = true;
   return card;
 }
 // '선생님께 질문 남기기': 질문을 기기에 남기고, 실험판이면 claude -p 답을 바로 손글씨로 보여 줌
@@ -678,7 +692,7 @@ const levelsOf = i => { const s = P.steps[i], L = []; if (s.x && s.x.length) L.p
 
 // ---------- 직접 풀어보기 ----------
 function solveCard() {
-  const card = h("section", { class: "card", id: "solve", "aria-labelledby": "stitle" }, h("div", { class: "label", id: "stitle" }, "직접 풀어보기"));
+  const card = h("section", { class: "card", id: "solve", "aria-labelledby": "stitle" }, h("div", { class: "label", id: "stitle" }, "답 내기 · 정답을 고르거나 풀이를 제출해요"));
   const seg = h("div", { class: "seg", role: "tablist", "aria-label": "답을 내는 방법" });
   const panes = {};
   [["answer", "정답 입력"], ["pen", "풀이 쓰기"], ["photo", "사진으로 내기"]].forEach(([m, label], k) => {
@@ -696,7 +710,7 @@ function solveCard() {
 }
 function setResult(node) { const r = $("#solveResult"); r.innerHTML = ""; r.append(node); scrollTo(node); }
 // 오답 힌트의 단계 번호는 기본풀이 기준
-function gotoStepBtn(n, prefix = "") { const S = (P._base || P.steps)[n - 1]; if (!S) return null; return h("button", { type: "button", class: "btn small goto", onclick: () => { setMode("base"); startAt(n - 1); } }, `${prefix}${n}단계 '${S.t}' 풀이 보기`); }
+function gotoStepBtn(n, prefix = "") { const S = (P._base || P.steps)[n - 1]; if (!S) return null; return h("button", { type: "button", class: "btn small goto", onclick: () => { setMode("base"); showTab("steps"); startAt(n - 1); } }, `${prefix}${n}단계 '${S.t}' 풀이 보기`); }
 function record(st) { const old = statusOf(KEY); if (old && old.st === "ok" && st !== "ok") return; store.set("rec-" + KEY, { st, at: new Date().toISOString() }); }
 function parseNum(s) {
   s = String(s).replace(/[−–]/g, "-").replace(/\s+/g, "");
@@ -885,20 +899,30 @@ function setupPhoto(pane) {
 }
 
 // ---------- 풀이 단계 ----------
+// ---------- 풀이 보기: 단계 진행 막대 + 한 단계씩 ----------
 function buildToc(list) {
-  P.steps.forEach((s, i) => { const b = h("button", { type: "button", class: "toc-item", "data-i": i, onclick: () => startAt(i), html: `<span class="n">${i + 1} / ${P.steps.length}</span><span class="t"></span><span class="st"></span>` }); $(".t", b).textContent = s.t; list.append(b); });
+  P.steps.forEach((s, i) => {
+    const b = h("button", { type: "button", class: "sp", role: "listitem", "data-i": i, onclick: () => startAt(i), "aria-label": `${i + 1}단계 ${s.t}` },
+      h("span", { class: "n" }, `${i + 1}`), h("span", { class: "t" }, s.t));
+    list.append(b);
+  });
   updateToc();
 }
 function updateToc() {
-  document.querySelectorAll(".toc-item").forEach(b => {
-    const i = +b.dataset.i, S = state.steps[i], st = $(".st", b);
+  document.querySelectorAll(".sp").forEach(b => {
+    const i = +b.dataset.i, S = state.steps[i];
     b.classList.toggle("current", i === current); b.setAttribute("aria-current", i === current ? "step" : "false");
-    const helped = S.helpLevel || S.faqViewed.length;
-    st.className = "st" + (S.understood ? " ok" : "");
-    st.textContent = S.understood ? (helped ? "이해함 · 도움 받음" : "이해함") : i === current ? "보는 중" : S.seen ? "봤음" : "";
+    b.classList.toggle("ok", !!S.understood); b.classList.toggle("seen", !!S.seen);
   });
 }
-function startAt(i) { skipAll(); flow.innerHTML = ""; runtime.forEach(rt => { rt.busy = false; rt.quizOpen = false; rt.done = false; }); if (state.startStep === null) state.startStep = i + 1; renderStep(i); }
+// 단계 i 보이기: 이미 만든 카드는 그대로 다시 보여 주고(도움 받은 내용 유지), 처음이면 새로 씀
+function startAt(i) {
+  skipAll();
+  if (state.startStep === null) state.startStep = i + 1;
+  arts.forEach(a => { if (a) a.hidden = true; });
+  if (arts[i]) { arts[i].hidden = false; current = i; updateToc(); scrollTo($(".stepbar")); renderActions(arts[i], i); return; }
+  renderStep(i);
+}
 function stepCard(tag, title) {
   const art = h("article", { class: "card sheet", html: `<div class="step-head"><div><div class="step-tag"></div><div class="step-title"></div></div><button class="btn small" type="button" data-replay>다시 쓰기</button></div><div class="lines main" title="누르면 바로 끝까지 보여요"></div><div class="hint-tap">손글씨를 누르면 바로 끝까지 보여요</div><div class="extra"></div><div class="actions step-actions"></div>` });
   $(".step-tag", art).textContent = tag; $(".step-title", art).textContent = title;
@@ -909,53 +933,58 @@ function renderStep(i) {
   const S = P.steps[i], rt = runtime[i];
   current = i; state.steps[i].seen = true; updateToc();
   const art = stepCard(`풀이 ${i + 1} / ${P.steps.length}`, S.t), box = $(".lines.main", art);
+  arts[i] = art;
   const write = () => { box.innerHTML = ""; const items = writeLines(box, S.l, `s${P.n}-${i}-`); if (S.g) { const f = figureNode(S.g, "g" + P.n + i, true); box.append(f.node); items.push(...f.items); } return play(items); };
   box.addEventListener("click", skipAll);
   $("[data-replay]", art).addEventListener("click", () => { skipAll(); write(); });
-  scrollTo(art);
+  scrollTo($(".stepbar"));
   rt.busy = true; renderActions(art, i);
   write().then(() => { rt.busy = false; renderActions(art, i); });
 }
-function pickQuiz(i, delta) {
+// 미니퀴즈 고르기. dir: 0 처음/비슷하게, -1 더 쉽게, +1 더 어렵게 (난이도 사다리 rank 기준)
+function pickQuiz(i, dir) {
   const rt = runtime[i], free = rt.pool.filter(q => !rt.used.has(q.key)), last = rt.lastQuiz;
   if (!free.length) return null;
-  if (!last) return free.find(q => q.lv === 2) || free[0];
-  const L = last.lv;
-  const c = delta < 0 ? free.filter(q => q.lv < L).sort((a, b) => b.lv - a.lv) : delta > 0 ? free.filter(q => q.lv > L).sort((a, b) => a.lv - b.lv) : free.filter(q => q.lv === L);
-  return c[0] || null;
+  const at = r => free.filter(q => q.rank === r)[0];
+  if (!last) return at(2) || at(3) || at(1) || free.slice().sort((a, b) => b.rank - a.rank)[0];
+  const L = last.rank;
+  const up = free.filter(q => q.rank > L).sort((a, b) => a.rank - b.rank)[0];
+  const down = free.filter(q => q.rank < L).sort((a, b) => b.rank - a.rank)[0];
+  const same = at(L);
+  return dir > 0 ? (up || same || null) : dir < 0 ? (down || same || null) : (same || down || up || null);
+}
+// 퀴즈를 끝낸 결과에 따라 다음 퀴즈 버튼: 한 번에 맞힘 → 더 어렵게, 다시 해서 맞힘 → 비슷하게, 정답 보기 → 더 쉽게
+function nextQuizButton(i) {
+  const rt = runtime[i];
+  if (!rt.lastQuiz) return pickQuiz(i, 0) ? ["미니퀴즈로 확인하기", 0] : null;
+  const dir = rt.lastResult === "first" ? 1 : rt.lastResult === "retry" ? 0 : -1;
+  const q = pickQuiz(i, dir); if (!q) return null;
+  const label = dir > 0 ? "한 문제 더 · 조금 어렵게" : dir < 0 ? "더 쉬운 문제로 다시" : "비슷한 문제 한 번 더";
+  return [label, dir];
 }
 function renderActions(art, i) {
   const A = $(".step-actions", art), st = state.steps[i], rt = runtime[i], last = i === P.steps.length - 1;
   A.innerHTML = "";
-  if (rt.done || rt.busy) return;
+  if (rt.busy) return;
   const btn = (label, cls, fn, parent = A) => { const b = h("button", { type: "button", class: "btn" + (cls ? " " + cls : ""), onclick: fn }, label); parent.append(b); return b; };
-  btn(last ? "이해했어요 · 마무리" : "이해했어요 · 다음 풀이", "primary", () => finishStep(art, i));
-  const L = levelsOf(i);
-  // 잘 모르겠어요 → 어느 부분인지 고르기
-  btn(st.helpLevel === 0 && !(st.lineHelp || []).length ? "잘 모르겠어요" : "그래도 잘 모르겠어요", "", () => openPicker(art, i));
-  if (st.helpLevel >= L.length) ensureFaq(art, i);
-  if (rt.quizOpen) return;
-  if (!rt.lastQuiz) { if (pickQuiz(i, 0)) btn("미니퀴즈로 확인하기", "", () => nextQuiz(art, i, 0)); return; }
-  const dirs = [["더 쉽게", -1], ["비슷하게", 0], ["더 어렵게", 1]].filter(([, d]) => pickQuiz(i, d));
-  if (!dirs.length) return;
-  const more = h("div", { class: "more" }, h("span", { class: "label" }, "문제 더 풀기"));
-  dirs.forEach(([l, d]) => btn(l, "small", () => nextQuiz(art, i, d), more));
-  A.append(more);
+  btn(last ? "이해했어요 · 마무리" : "이해했어요 · 다음 단계", "primary", () => finishStep(art, i));
+  btn(st.dunno ? "또 모르겠어요" : "잘 모르겠어요", "", () => openPicker(art, i));
+  if (!rt.quizOpen) { const nb = nextQuizButton(i); if (nb) btn(nb[0], "", () => nextQuiz(art, i, nb[1])); }
+  if (i > 0) btn("← 이전 단계", "small ghost", () => startAt(i - 1));
 }
 function finishStep(art, i) {
-  runtime[i].done = true; state.steps[i].understood = true;
-  art.querySelectorAll(".extra button, .extra textarea").forEach(x => x.disabled = true);
-  renderActions(art, i); updateToc();
-  if (i < P.steps.length - 1) renderStep(i + 1); else renderFinal();
+  state.steps[i].understood = true; updateToc();
+  if (i < P.steps.length - 1) startAt(i + 1); else renderFinal();
 }
-// 잘 모르겠어요: 이 단계의 줄 하나, 필요한 개념, 단계 전체 중 고르게 함
+// 잘 모르겠어요: 이 단계의 줄 하나, 필요한 개념, 단계 전체 중 고르게 함. 두 번째(또 모르겠어요)부터 선생님께 질문하기가 켜짐
 const SUP = { "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "C": "ᶜ", "c": "ᶜ", "n": "ⁿ", "x": "ˣ", "-": "⁻", "+": "⁺" };
 const sup = t => [...t].every(ch => SUP[ch]) ? [...t].map(ch => SUP[ch]).join("") : "^(" + t + ")";
 const handText = s => plain(s).replace(/\^\(([^()]*)\)/g, (_, t) => sup(t)).replace(/\^(\w)/g, (_, t) => sup(t)).replace(/_(\w)/g, "$1").replace(/\s+/g, " ").trim();
 function openPicker(art, i) {
   const old = $(".block.picker", art); if (old) { scrollTo(old); return; }
   const S = P.steps[i], st = state.steps[i], L = levelsOf(i);
-  const block = addBlock(art, "어느 부분이 어려워요?", "picker");
+  st.dunno = (st.dunno || 0) + 1; updateToc(); renderActions(art, i);
+  const block = addBlock(art, st.dunno > 1 ? "또 모르겠어요 · 어느 부분이 어려워요?" : "어느 부분이 어려워요?", "picker");
   const list = h("div", { class: "pick-list" });
   const choose = fn => () => { block.remove(); fn(); };
   (S.l || []).forEach((ln, j) => {
@@ -965,26 +994,25 @@ function openPicker(art, i) {
   });
   const more = h("div", { class: "chips" });
   if ((S.c || []).some(id => C[id])) more.append(h("button", { type: "button", class: "chip", onclick: choose(() => showConcepts(art, i)) }, "필요한 개념이 기억 안 나요"));
-  more.append(h("button", { type: "button", class: "chip", onclick: choose(() => { if (st.helpLevel < L.length) showHelp(art, i); else { ensureFaq(art, i); const a = $(".ask", art); if (a) scrollTo(a); } }) },
-    st.helpLevel < L.length ? "이 단계 전체가 어려워요" : "선생님·AI에게 물어볼래요"));
-  block.append(h("p", { class: "note" }, "모르는 줄을 누르면 그 줄만 다시 설명해 줘요."), list, more);
+  if (st.helpLevel < L.length) more.append(h("button", { type: "button", class: "chip", onclick: choose(() => showHelp(art, i)) }, "이 단계 전체가 어려워요"));
+  const can = st.dunno >= 2;
+  const ask = h("button", { type: "button", class: "btn small", disabled: can ? null : "", onclick: can ? choose(() => { ensureFaq(art, i); const a = $(".ask", art); if (a) { scrollTo(a); const t = $("textarea", a); if (t) t.focus({ preventScroll: true }); } }) : null }, "선생님께 질문하기");
+  const askNote = h("p", { class: "note" }, can ? (AI.on ? "질문을 남기면 바로 답해 줘요." : "자주 묻는 질문을 보고, 없으면 질문을 남겨요.") : "설명을 보고도 모르겠으면 '또 모르겠어요'를 눌러요. 그때 질문할 수 있어요.");
+  block.append(h("p", { class: "note" }, "모르는 줄을 누르면 그 줄만 다시 설명해 줘요."), list, more, h("div", { class: "ask-gate" }, ask, askNote));
   scrollTo(block);
 }
 async function explainLine(art, i, j) {
   const S = P.steps[i], st = state.steps[i], rt = runtime[i], line = S.l[j];
   st.lineHelp = [...new Set([...(st.lineHelp || []), j])];
-  rt.busy = true; renderActions(art, i); updateToc();
+  const wasBusy = rt.busy; rt.busy = true; renderActions(art, i); updateToc();
   const block = addBlock(art, `${j + 1}줄 다시 설명`, "linehelp");
   block.append(h("p", { class: "asked" }, handText(line)));
   const lx = S.lx && S.lx[String(j)];
-  if (lx && lx.length) { scrollTo(block); await play(writeLines(linesBox(block), lx, `lx${P.n}-${i}-${j}-`)); }
+  if (lx && lx.length) { scrollTo(block); await play(writeLines(linesBox(block), lx, `lx${P.n}-${i}-${j}-${Date.now()}`)); }
   else if (AI.on) { scrollTo(block); await aiAnswer(block, `${i + 1}단계의 이 줄이 이해가 안 돼요: "${handText(line)}" 이 줄만 더 쉽게 설명해 주세요.`, i + 1); }
-  else if (S.x && S.x.length) { scrollTo(block); await play(writeLines(linesBox(block), S.x, `x${P.n}-${i}-`)); }
-  else { block.remove(); rt.busy = false; return showConcepts(art, i, "easy"); }
-  if (rt.done) return;
-  rt.busy = false;
-  if (!rt.lastQuiz && pickQuiz(i, 0)) { nextQuiz(art, i, 0); return; }
-  renderActions(art, i);
+  else if (S.x && S.x.length) { scrollTo(block); await play(writeLines(linesBox(block), S.x, `x${P.n}-${i}-${Date.now()}`)); }
+  else { block.remove(); rt.busy = wasBusy; return showConcepts(art, i, "easy"); }
+  rt.busy = wasBusy; renderActions(art, i);
 }
 async function showConcepts(art, i, kind = "concept") {
   const S = P.steps[i], rt = runtime[i], st = state.steps[i];
@@ -1001,7 +1029,6 @@ async function showConcepts(art, i, kind = "concept") {
   const L = levelsOf(i), want = kind === "concept" ? "concept" : "easy";
   if (L[st.helpLevel] === want || (want === "easy" && L[st.helpLevel] === "concept")) st.helpLevel = L.indexOf(want) + 1;
   updateToc(); scrollTo(block); await play(items);
-  if (rt.done) return;
   rt.busy = false; renderActions(art, i);
 }
 async function showHelp(art, i) {
@@ -1021,10 +1048,7 @@ async function showHelp(art, i) {
   }
   scrollTo(block);
   await play(items);
-  if (rt.done) return;
-  rt.busy = false;
-  if (st.helpLevel === 1 && !rt.lastQuiz && pickQuiz(i, 0)) { nextQuiz(art, i, 0); return; }
-  renderActions(art, i);
+  rt.busy = false; renderActions(art, i);
 }
 function ensureFaq(art, i) {
   const ex = $(".extra", art);
@@ -1059,41 +1083,66 @@ function ensureFaq(art, i) {
   box.append(h("label", { class: "note", for: id }, AI.on ? "찾는 질문이 없으면 선생님께 질문을 남겨 주세요. 바로 답해 줘요." : faq.length ? "찾는 질문이 없으면 선생님께 남겨 주세요." : "그래도 모르겠으면 선생님께 질문을 남겨 주세요."), ta, row, status);
   ex.append(box);
 }
-function nextQuiz(art, i, delta) { const q = pickQuiz(i, delta); if (!q) return; runtime[i].used.add(q.key); showQuiz(art, i, q); }
+function nextQuiz(art, i, dir) { const q = pickQuiz(i, dir); if (!q) return; runtime[i].used.add(q.key); showQuiz(art, i, q); }
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+// 미니퀴즈: 한 번 틀리면 힌트 + 관련 줄 다시 보기 → 다시 / 두 번 틀리면 정답과 해설 → 더 쉬운 문제 권하기
 function showQuiz(art, i, Q) {
   const rt = runtime[i], st = state.steps[i];
-  rt.quizOpen = true; rt.lastQuiz = Q;
-  const rec = { key: Q.key, lv: Q.lv, tries: 0, firstTry: null }; st.quizzes.push(rec);
+  rt.quizOpen = true; rt.lastQuiz = Q; rt.lastResult = null;
+  const rec = { key: Q.key, lv: Q.lv, rank: Q.rank, tries: 0, firstTry: null }; st.quizzes.push(rec);
   const n = st.quizzes.length;
-  const block = addBlock(art, `미니퀴즈 ${n} · ${["", "쉬움", "보통", "어려움"][Q.lv] || ""}`, "quiz");
-  const ql = h("div", { class: "lines" }), opts = h("div", { class: "opts" }), fb = h("p", { class: "feedback", "aria-live": "polite" });
+  const block = addBlock(art, `미니퀴즈 ${n} · ${RANK_NAME[Q.rank] || ""}`, "quiz");
+  const ql = h("div", { class: "lines" }), opts = h("div", { class: "opts" }), fb = h("div", { class: "qfb", "aria-live": "polite" });
   block.append(ql, opts, fb);
   Q.q.forEach((ln, j) => ql.append(renderLine(ln, `q${Q.key}-${j}`).svg));
+  const btns = [];
+  const end = result => {
+    rec.firstTry = result === "first"; rec.result = result; rt.lastResult = result; rt.quizOpen = false;
+    btns.forEach(x => x.disabled = true); renderActions(art, i);
+  };
   shuffle(Q.o.map((_, k) => k)).forEach(k => {
     const b = h("button", { type: "button", class: "opt", "aria-label": "보기: " + plain(Q.o[k]) });
     b.append(renderLine(Q.o[k], `o${Q.key}-${k}`).svg);
     b.addEventListener("click", () => {
-      rec.tries++;
-      if (k === Q.a) { b.classList.add("right"); opts.querySelectorAll("button").forEach(x => x.disabled = true); rec.firstTry = rec.tries === 1; fb.className = "feedback ok"; fb.textContent = rec.firstTry ? "정답이에요! 더 풀어 보거나 다음 풀이로 넘어가세요." : "정답이에요! 비슷한 문제를 하나 더 풀어 보면 좋아요."; rt.quizOpen = false; renderActions(art, i); }
-      else { b.classList.add("wrong"); b.disabled = true; fb.className = "feedback no"; fb.textContent = "다시 생각해 보세요. " + Q.h; }
+      rec.tries++; fb.innerHTML = "";
+      if (k === Q.a) {
+        b.classList.add("right");
+        fb.append(h("p", { class: "feedback ok" }, rec.tries === 1 ? "정답이에요! 다음 단계로 가거나 한 문제 더 풀어 봐요." : "정답이에요! 비슷한 문제로 한 번 더 확인해 봐요."));
+        end(rec.tries === 1 ? "first" : "retry");
+        return;
+      }
+      b.classList.add("wrong"); b.disabled = true;
+      if (rec.tries === 1) {
+        fb.append(h("p", { class: "feedback no" }, "다시 생각해 보세요. 힌트: " + Q.h));
+        if (Number.isInteger(Q.ln) && P.steps[i].l[Q.ln] !== undefined) fb.append(h("button", { type: "button", class: "btn small", onclick: e => { e.currentTarget.remove(); explainLine(art, i, Q.ln); } }, `관련 줄 다시 보기 · ${Q.ln + 1}줄`));
+        return;
+      }
+      // 두 번째 틀림: 정답과 해설
+      btns[Q.a] && btns[Q.a].classList.add("right");
+      fb.append(h("p", { class: "feedback no" }, "정답은 초록색 보기예요. 해설을 보고 더 쉬운 문제로 다시 해 봐요."));
+      const ex = h("div", { class: "concept qexp" }, h("div", { class: "label" }, "해설"));
+      fb.append(ex);
+      play(writeLines(linesBox(ex), Q.e && Q.e.length ? Q.e : [Q.h], `qe${Q.key}-${Date.now()}`));
+      end("fail");
     });
-    opts.append(b);
+    btns[k] = b; opts.append(b);
   });
   scrollTo(block); renderActions(art, i);
 }
 function renderFinal() {
-  current = -1; updateToc();
-  const art = stepCard("완료", "풀이 끝");
+  skipAll(); current = -1; updateToc();
+  arts.forEach(a => { if (a) a.hidden = true; });
+  const done = arts[P.steps.length]; if (done) { done.hidden = false; scrollTo($(".stepbar")); return; }
+  const art = stepCard("완료", "풀이 끝"); arts[P.steps.length] = art;
   $("[data-replay]", art).remove(); $(".hint-tap", art).remove();
-  scrollTo(art);
+  scrollTo($(".stepbar"));
   const ans = P.answer.type === "choice" ? `정답 ${"①②③④⑤"[P.answer.value - 1]}` : null;
   const lines = $(".lines.main", art);
   if (ans) play(writeLines(lines, [`{b:${ans}}`], "fin"));
   else lines.append(h("div", { class: "showans statement", html: "정답: " + tex(P.answer.show || P.answer.value) }));
   const weak = new Set();
-  state.steps.forEach((s, i) => { if (s.helpLevel || (s.lineHelp || []).length || s.faqViewed.length || s.quizzes.some(q => q.firstTry === false)) (P.steps[i].c || []).forEach(c => weak.add(c)); });
-  const log = store.get("log", []); log.push({ problem: KEY, at: new Date().toISOString(), startStep: state.startStep, weak: [...weak], steps: state.steps.map(s => ({ h: s.helpLevel, q: s.quizzes.length, f: s.faqViewed.length })) }); store.set("log", log.slice(-200));
+  state.steps.forEach((s, i) => { if (s.helpLevel || s.dunno || (s.lineHelp || []).length || s.faqViewed.length || s.quizzes.some(q => q.firstTry === false)) (P.steps[i].c || []).forEach(c => weak.add(c)); });
+  const log = store.get("log", []); log.push({ problem: KEY, at: new Date().toISOString(), startStep: state.startStep, weak: [...weak], steps: state.steps.map(s => ({ h: s.helpLevel, d: s.dunno, q: s.quizzes.length, f: s.faqViewed.length })) }); store.set("log", log.slice(-200));
   const ex = $(".extra", art);
   const tb = tipsBlock("fin" + P.n);
   if (tb) { ex.append(tb.block); setTimeout(() => play(tb.items), 600); }
@@ -1102,6 +1151,7 @@ function renderFinal() {
   const k = I.findIndex(p => p.k === KEY), next = I[k + 1];
   if (next) A.append(h("a", { class: "btn primary", href: `#${next.k}` }, `다음 문제 ${next.n}번 →`));
   A.append(h("a", { class: "btn", href: "#" }, "목록으로"));
+  A.append(h("button", { type: "button", class: "btn small ghost", onclick: () => startAt(P.steps.length - 1) }, "← 마지막 단계"));
 }
 function openConcept(id) {
   const c = C[id];
@@ -1136,13 +1186,15 @@ function route() {
 // #p151/2 : 2단계 바로 열기, #p151/all : 검수용(모든 단계·개념·퀴즈를 한 번에 펼침)
 function openDirect(arg) {
   if (!P || !flow) return;
+  showTab("steps");
   if (arg !== "all") { startAt(Math.min(P.steps.length, +arg) - 1); setTimeout(skipAll, 50); return; }
-  flow.innerHTML = "";
+  skipAll(); flow.innerHTML = ""; arts = [];
   P.steps.forEach((s, i) => {
     const art = stepCard(`풀이 ${i + 1} / ${P.steps.length}`, s.t), box = $(".lines.main", art);
     writeLines(box, s.l, `s${P.n}-${i}-`);
     if (s.g) box.append(figureNode(s.g, "g" + P.n + i, false).node);
     if (s.x) writeLines(linesBox(addBlock(art, "자세한 설명")), s.x, `x${P.n}-${i}-`);
+    (s.qz || []).forEach((q, k) => { const qb = addBlock(art, `단계 퀴즈 lv${q.lv} · 정답 ${q.a + 1}번 · 관련 ${Number.isInteger(q.ln) ? q.ln + 1 + "줄" : "-"} · ${q.h}`); writeLines(linesBox(qb), q.q, "sq" + i + k); writeLines(linesBox(qb), q.o.map((o, j) => `${j + 1}) ${o}`), "so" + i + k); writeLines(linesBox(qb), q.e || [], "se" + i + k); });
     for (const id of s.c || []) {
       const c = C[id]; if (!c) { addBlock(art, `개념 없음: ${id}`); continue; }
       const b = addBlock(art, `개념 · ${c.name}`); writeLines(linesBox(b), c.l, "qa" + id); writeLines(linesBox(b), c.e, "qe" + id);
