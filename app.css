@@ -349,3 +349,15 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,a:focus-visible,
 .pen-ans{display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px dashed var(--line)}
 .pen-ans>.label{color:var(--accent)}
 .neat-btn[aria-pressed="true"]{background:#fff3c4;border-color:#e9c75a;color:#6b4e00}
+/* 교재 변형문제 */
+.var-card .ask-row{align-items:center}
+.var-st{font-size:14px;color:var(--muted)}
+.var-st.ok{color:var(--green);font-weight:700}
+.var-drawer{max-width:680px}
+.var-body{display:flex;flex-direction:column;gap:10px}
+.var-ans{display:flex;flex-direction:column;gap:8px;border-top:1px dashed var(--line);padding-top:10px}
+.var-ans .pick{display:flex;gap:8px;flex-wrap:wrap}
+.var-res:empty{display:none}
+.var-res{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.var-ok{color:var(--green);font-weight:700;margin:0}
+.var-no{color:var(--red);font-weight:700;margin:0}

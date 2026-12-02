@@ -428,23 +428,7 @@ async function problemPage(key) {
   app.append(h("div", { class: "layout" }, colQ, colS));
   // 문제 카드
   const card = h("section", { class: "card", "aria-labelledby": "ptitle" }, h("div", { class: "label", id: "ptitle" }, "문제"));
-  card.append(h("p", { class: "statement", html: tex(P.q) }));
-  if (P.box) {
-    const b = h("div", { class: "box" });
-    if (P.box.title) b.append(h("div", { class: "bt" }, `<${P.box.title}>`));
-    P.box.lines.forEach(l => b.append(h("p", { class: "statement", html: tex(l) })));
-    card.append(b);
-  }
-  if (P.q2) {
-    // q2가 "<보기>..." 로 시작하면 두 번째 상자로 그림 (상자가 둘인 문제)
-    const m2 = /^\s*<(보기|조건)>\s*\n?([\s\S]*)$/.exec(P.q2);
-    if (m2) {
-      const b = h("div", { class: "box" }, h("div", { class: "bt" }, `<${m2[1]}>`));
-      m2[2].split("\n").filter(l => l.trim()).forEach(l => b.append(h("p", { class: "statement", html: tex(l) })));
-      card.append(b);
-    } else card.append(h("p", { class: "statement", html: tex(P.q2) }));
-  }
-  if (P.fig) card.append(figureNode(P.fig, "fig" + P.n, false).node);
+  card.append(...statementNodes(P, "fig" + P.n));
   if (P.choices) {
     // 선택지가 길면 한 줄에 덜 놓음
     const longest = Math.max(...P.choices.map(c => c.replace(/\\[a-z]+|[{}$^_]/g, "").length));
@@ -460,6 +444,7 @@ async function problemPage(key) {
     card.append(h("div", { class: "label" }, "필요한 개념 · 눌러서 보기"), chips);
   }
   colQ.append(card);
+  if (P.var && SET.id === "book") colQ.append(variantCard());
   setupPeek(card, bodyNodes);
   // 문제 아래 탭: 풀이 보기(기본) | 직접 풀기 (하나만 보여서 화면이 짧아짐)
   const tabs = h("div", { class: "seg main-tabs", role: "tablist", "aria-label": "문제 공부 방법" });
@@ -725,6 +710,94 @@ function solveCard() {
   setupPhoto(panes.photo);
   setTimeout(renderSubs, 0);
   return card;
+}
+// 문제 본문(q, 상자, q2, 그림) 노드들. 원래 문제와 변형문제가 같이 씀
+function statementNodes(Q, seed) {
+  const out = [h("p", { class: "statement", html: tex(Q.q) })];
+  if (Q.box) {
+    const b = h("div", { class: "box" });
+    if (Q.box.title) b.append(h("div", { class: "bt" }, `<${Q.box.title}>`));
+    Q.box.lines.forEach(l => b.append(h("p", { class: "statement", html: tex(l) })));
+    out.push(b);
+  }
+  if (Q.q2) {
+    // q2가 "<보기>..." 로 시작하면 두 번째 상자로 그림 (상자가 둘인 문제)
+    const m2 = /^\s*<(보기|조건)>\s*\n?([\s\S]*)$/.exec(Q.q2);
+    if (m2) {
+      const b = h("div", { class: "box" }, h("div", { class: "bt" }, `<${m2[1]}>`));
+      m2[2].split("\n").filter(l => l.trim()).forEach(l => b.append(h("p", { class: "statement", html: tex(l) })));
+      out.push(b);
+    } else out.push(h("p", { class: "statement", html: tex(Q.q2) }));
+  }
+  if (Q.fig) out.push(figureNode(Q.fig, seed, false).node);
+  return out;
+}
+// 교재 변형문제 (올림포스 기말 변형): 문제와 정답 확인만, 풀이는 없음
+function variantCard() {
+  const key = "var-" + KEY, rec = () => store.get(key, null);
+  const status = h("span", { class: "var-st" });
+  const paint = () => { const r = rec(); status.textContent = r ? (r.ok ? "✔ 맞혔어요" : r.shown ? "정답을 봤어요" : "아직 못 맞혔어요") : ""; status.className = "var-st" + (r && r.ok ? " ok" : ""); };
+  const btn = h("button", { type: "button", class: "btn primary", onclick: () => openVariant(paint) }, "✏️ 변형문제 풀기");
+  paint();
+  return h("section", { class: "card var-card", "aria-label": "변형문제" }, h("div", { class: "label" }, "변형문제 · 비슷한 문제로 실력 확인"), h("div", { class: "ask-row" }, btn, status));
+}
+function openVariant(onSave) {
+  const V = P.var, A = V.answer, key = "var-" + KEY;
+  const save = patch => { store.set(key, { ...(store.get(key, null) || {}), ...patch, at: new Date().toISOString() }); onSave(); };
+  const ov = h("div", { class: "overlay" });
+  const close = () => { ov.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  const x = h("button", { type: "button", class: "btn small", onclick: close }, "닫기");
+  const dr = h("div", { class: "drawer var-drawer", role: "dialog", "aria-modal": "true", "aria-label": `${P.n}번 변형문제` }, h("div", { class: "drawer-head" }, h("h2", {}, `${P.n}번 변형문제`), x));
+  dr.append(h("div", { class: "var-body" }, ...statementNodes(V, "vfig" + P.n)));
+  const res = h("div", { class: "var-res", "aria-live": "polite" });
+  const showAns = () => {
+    const txt = A.type === "pick" ? A.value.join(", ") : A.type === "num" ? A.value : null;
+    res.innerHTML = "";
+    res.append(h("div", { class: "showans statement", html: "정답: " + (txt !== null ? esc(txt) : tex(A.show)) }), h("p", { class: "note" }, "풀이는 원래 문제의 '풀이 보기'를 참고해 다시 풀어 봐요."));
+    save({ shown: true });
+  };
+  let tries = 0;
+  const judge = ok => {
+    tries++; res.innerHTML = "";
+    if (ok) { res.append(h("p", { class: "var-ok" }, tries === 1 ? "정답이에요! 한 번에 맞혔어요 🎉" : "정답이에요! 🎉")); save({ ok: true }); return; }
+    res.append(h("p", { class: "var-no" }, "아쉬워요. 다시 생각해 봐요."), h("button", { type: "button", class: "btn small", onclick: showAns }, "정답 보기"));
+    if (!(store.get(key, null) || {}).ok) save({ ok: false });   // 한 번 맞힌 기록은 유지
+  };
+  const area = h("div", { class: "var-ans" });
+  if (A.type === "num") {
+    const inp = h("input", { class: "ans-in", type: "text", autocomplete: "off", spellcheck: "false", "aria-label": "답", placeholder: "답" });
+    const root = h("button", { type: "button", class: "btn small", "aria-label": "루트 기호 넣기", onclick: () => { const a = inp.selectionStart ?? inp.value.length, b = inp.selectionEnd ?? a; inp.value = inp.value.slice(0, a) + "√" + inp.value.slice(b); inp.focus(); inp.setSelectionRange(a + 1, a + 1); } }, "√");
+    const form = h("form", { class: "ask-row", novalidate: "" }, inp, root, h("button", { class: "btn primary", type: "submit" }, "정답 확인"));
+    const note = h("p", { class: "note" }, "음수는 -2, 분수는 1/2, 루트는 √ 버튼으로 10√2 처럼 적어요.");
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      const v = parseNum(inp.value); inp.classList.remove("ok", "no");
+      if (v === null) { note.textContent = "답을 먼저 적어 주세요."; return; }
+      if (Number.isNaN(v)) { note.textContent = "숫자로 적어 주세요. (예: -2, 1/2, 10√2)"; return; }
+      const ok = Math.abs(v - parseNum(A.value)) < 1e-9; inp.classList.add(ok ? "ok" : "no"); judge(ok);
+    });
+    area.append(form, note);
+  } else if (A.type === "pick") {
+    const chosen = new Set(), pick = h("div", { class: "pick", role: "group", "aria-label": "답 고르기 (여러 개)" });
+    A.opts.forEach(o => { const b = h("button", { type: "button", "aria-pressed": "false" }, o); b.addEventListener("click", () => { chosen.has(o) ? chosen.delete(o) : chosen.add(o); b.setAttribute("aria-pressed", chosen.has(o)); pick.querySelectorAll("button").forEach(x => x.classList.remove("ok", "no")); }); pick.append(b); });
+    const go = h("button", { type: "button", class: "btn primary" }, "정답 확인");
+    go.addEventListener("click", () => {
+      if (!chosen.size) { res.innerHTML = ""; res.append(h("p", { class: "note" }, "답을 하나 이상 골라 주세요.")); return; }
+      const ok = chosen.size === A.value.length && A.value.every(v => chosen.has(v));
+      pick.querySelectorAll("button").forEach(b => { if (chosen.has(b.textContent)) b.classList.add(ok ? "ok" : "no"); });
+      judge(ok);
+    });
+    area.append(h("p", { class: "note" }, "맞는 것을 모두 골라요."), pick, h("div", { class: "ask-row" }, go));
+  } else {
+    area.append(h("button", { type: "button", class: "btn primary", onclick: showAns }, "정답 확인하기"));
+  }
+  dr.append(area, res);
+  ov.append(dr); document.body.append(ov);
+  document.addEventListener("keydown", onKey);
+  window.addEventListener("hashchange", close, { once: true });   // 다른 문제로 가면 닫힘
+  ov.addEventListener("click", e => { if (e.target === ov) close(); });
+  x.focus();
 }
 function setResult(node, el) { const r = el || $("#solveResult"); r.innerHTML = ""; r.append(node); scrollTo(node); }
 // 오답 힌트의 단계 번호는 기본풀이 기준
@@ -1394,9 +1467,7 @@ function renderFinal() {
   state.steps.forEach((s, i) => { if (s.helpLevel || s.dunno || (s.lineHelp || []).length || s.faqViewed.length || s.quizzes.some(q => q.firstTry === false)) (P.steps[i].c || []).forEach(c => weak.add(c)); });
   const log = store.get("log", []); log.push({ problem: KEY, at: new Date().toISOString(), startStep: state.startStep, weak: [...weak], steps: state.steps.map(s => ({ h: s.helpLevel, d: s.dunno, q: s.quizzes.length, f: s.faqViewed.length })) }); store.set("log", log.slice(-200));
   const ex = $(".extra", art);
-  const tb = tipsBlock("fin" + P.n);
-  if (tb) { ex.append(tb.block); setTimeout(() => play(tb.items), 600); }
-  variantQuizzes(ex);
+  variantQuizzes(ex);   // 마무리에서 꿀팁은 따로 보여주지 않음 (단계 안 💡 버튼·질문 답에서만)
   const A = $(".step-actions", art);
   const k = I.findIndex(p => p.k === KEY), next = I[k + 1];
   if (next) A.append(h("a", { class: "btn primary", href: `#${next.k}` }, `다음 문제 ${next.n}번 →`));
