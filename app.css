@@ -407,3 +407,31 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,a:focus-visible,
   .cx-head{padding:11px 10px}
   .cx-body{padding:4px 8px 12px 18px}
 }
+
+/* 선생님 설명 (tk, SPEC §20) */
+mark.hl{background:none;color:inherit;padding:0 1px;border-radius:3px;transition:background-color .4s}
+mark.hl.on.hl-r{background:linear-gradient(transparent 60%,color-mix(in srgb,var(--red) 38%,transparent) 60%)}
+mark.hl.on.hl-b{background:linear-gradient(transparent 60%,color-mix(in srgb,var(--blue) 38%,transparent) 60%)}
+mark.hl.on.hl-g{background:linear-gradient(transparent 60%,color-mix(in srgb,var(--green) 40%,transparent) 60%)}
+mark.hl.on.hl-m{background:linear-gradient(transparent 60%,color-mix(in srgb,var(--muted) 40%,transparent) 60%)}
+mark.hl.flash{animation:hlf 1.6s ease-out}
+@keyframes hlf{0%,45%{outline:2px solid var(--accent);outline-offset:2px}100%{outline:2px solid transparent;outline-offset:2px}}
+.lines.talk{align-items:stretch;cursor:default;gap:0}
+.tk{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:8px 0 12px;border-bottom:1px dashed var(--line)}
+.tk:last-child{border-bottom:none}
+.tk>.lines{padding:0;cursor:pointer}
+.tk>.graph-wrap{align-self:center}
+.tk-sec{font-size:12px;font-weight:700;color:var(--accent);letter-spacing:.04em;margin:8px 0 2px}
+.bubble{align-self:flex-start;max-width:min(100%,560px);background:var(--accent-soft);color:var(--ink);border-radius:4px 14px 14px 14px;padding:9px 14px 10px;font-size:15.5px;line-height:1.8;word-break:keep-all;overflow-wrap:anywhere;animation:bubIn .35s ease-out}
+.bubble .bub-who{font-size:12px;font-weight:700;color:var(--accent);line-height:1.4;margin-bottom:2px}
+.bubble.me{align-self:flex-end;background:var(--paper);border:1px solid var(--line);border-radius:14px 4px 14px 14px;font-weight:500}
+.tk-ask{display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%;padding-top:2px}
+.tk-q{font-weight:700;font-size:14.5px;margin-right:2px}
+.tk-qs{display:flex;flex-direction:column;align-items:stretch;gap:6px;width:100%}
+.tk-qs .btn{justify-content:flex-start;text-align:left;font-weight:500}
+.tk-qs .btn.done{color:var(--muted)}
+.tk-qs .btn.other{border-style:dashed}
+.tk-ok{font-size:12.5px;font-weight:700;color:var(--green)}
+.sp.read .n{color:var(--green)}
+@keyframes bubIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){.bubble{animation:none}mark.hl.flash{animation:none}}

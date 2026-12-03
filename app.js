@@ -709,7 +709,7 @@ function solveCard() {
 }
 // 문제 본문(q, 상자, q2, 그림) 노드들. 원래 문제와 변형문제가 같이 씀
 function statementNodes(Q, seed) {
-  const out = [h("p", { class: "statement", html: tex(Q.q) })];
+  const out = [h("p", { class: "statement", html: Q === P && P.tk && P.tk.hl ? texMarked(Q.q, P.tk.hl) : tex(Q.q) })];
   if (Q.box) {
     const b = h("div", { class: "box" });
     if (Q.box.title) b.append(h("div", { class: "bt" }, `<${Q.box.title}>`));
@@ -1113,6 +1113,8 @@ function showCheck(res, url, j) {
 // ---------- 풀이 단계 ----------
 // ---------- 풀이 보기: 단계 진행 막대 + 한 단계씩 ----------
 function buildToc(list) {
+  if (tkOn() && P.tk.read) list.append(h("button", { type: "button", class: "sp read", role: "listitem", "data-i": "r", "aria-label": "0단계 문제 읽기", onclick: () => { startAt(0); setTimeout(() => { const s = $('.tk-sec[data-sec="read"]'); if (s) scrollTo(s); }, 60); } },
+    h("span", { class: "n" }, "0"), h("span", { class: "t" }, "문제 읽기")));
   P.steps.forEach((s, i) => {
     const b = h("button", { type: "button", class: "sp", role: "listitem", "data-i": i, onclick: () => startAt(i), "aria-label": `${i + 1}단계 ${s.t}` },
       h("span", { class: "n" }, `${i + 1}`), h("span", { class: "t" }, handText(s.t)));
@@ -1122,6 +1124,7 @@ function buildToc(list) {
 }
 function updateToc() {
   document.querySelectorAll(".sp").forEach(b => {
+    if (b.dataset.i === "r") { b.classList.toggle("seen", !!state.steps[0].seen); b.classList.toggle("ok", !!(runtime[0] && runtime[0].readDone)); return; }
     const i = +b.dataset.i, S = state.steps[i];
     b.classList.toggle("current", i === current); b.setAttribute("aria-current", i === current ? "step" : "false");
     b.classList.toggle("ok", !!S.understood); b.classList.toggle("seen", !!S.seen);
@@ -1163,6 +1166,111 @@ function stepCard(tag, title) {
   flow.append(art); return art;
 }
 function addBlock(art, label, cls = "") { const ex = $(".extra", art), b = h("div", { class: "block " + cls }, h("div", { class: "label" }, label)); ex.insertBefore(b, $(".ask", ex)); return b; }
+/* ---------- 선생님 설명 (문제 tk, SPEC §20) ----------
+   짧은 식 몇 줄 → 선생님 말풍선 → "이해했어요?"
+   네 → 다음 덩어리 / 아니요 → 예상 질문 고르기 → 답(식·그림·말풍선) → "이제 이해했어요?"
+   1단계 앞에는 '문제 읽기'(조건에 색 밑줄, 구하는 것, 계획) */
+const tkOn = () => !!(P && P.tk && MODE === "base");
+const tkOf = i => tkOn() ? ((P.tk.steps || [])[i] || null) : null;
+const tkWait = ms => new Promise(r => setTimeout(r, RM ? 0 : ms));
+// 문제 문장에서 tk.hl 의 글자 조각을 <mark> 로 감쌈 (처음엔 표시 없음, 설명이 그 조건을 말할 때 색 밑줄)
+function texMarked(q, marks) {
+  const pos = (marks || []).map((m, k) => ({ k, m, at: q.indexOf(m.m) })).filter(o => o.at >= 0).sort((a, b) => a.at - b.at);
+  let out = "", i = 0;
+  for (const o of pos) {
+    if (o.at < i) continue;
+    out += tex(q.slice(i, o.at)) + `<mark class="hl hl-${o.m.c || "r"}" data-hl="${o.k}">${tex(o.m.m)}</mark>`;
+    i = o.at + o.m.m.length;
+  }
+  return out + tex(q.slice(i));
+}
+function markHL(ids) {
+  (ids || []).forEach(k => document.querySelectorAll(`mark.hl[data-hl="${k}"]`).forEach(m => {
+    m.classList.add("on"); m.classList.remove("flash"); void m.offsetWidth; m.classList.add("flash");
+  }));
+}
+function bubble(text, me = false) {
+  return h("div", { class: "bubble" + (me ? " me" : "") }, me ? null : h("div", { class: "bub-who" }, "선생님"), h("div", { class: "bub-t", html: tex(text) }));
+}
+const tkBtn = (label, cls, fn) => h("button", { type: "button", class: "btn " + (cls || ""), onclick: fn }, label);
+const near = node => node.scrollIntoView({ behavior: RM ? "auto" : "smooth", block: "nearest" });
+// 식 몇 줄(+그림)을 써 줌
+function tkWrite(parent, lines, g, seed) {
+  const items = [];
+  if (lines && lines.length) { const lb = h("div", { class: "lines" }); parent.append(lb); items.push(...writeLines(lb, lines, seed)); }
+  if (g) { const f = figureNode(g, seed + "g", true); parent.append(f.node); items.push({ type: "gap", dur: 150 }, ...f.items); }
+  return items;
+}
+async function tkRun(art, i, chunks) {
+  const rt = runtime[i], S = P.steps[i], box = $(".lines.main", art);
+  box.classList.add("talk"); box.removeAttribute("title");
+  $("[data-replay]", art).hidden = true;
+  $(".hint-tap", art).textContent = "글씨를 누르면 바로 끝까지 보여요";
+  const list = [];
+  if (i === 0 && P.tk.read) list.push({ sec: "먼저 문제를 같이 읽어요" }, ...P.tk.read.map(c => ({ ...c, read: true })), { sec: `1단계 · ${handText(S.t)}` });
+  list.push(...chunks);
+  const total = list.filter(c => !c.sec).length;
+  rt.busy = true; renderActions(art, i);
+  let n = 0;
+  for (const c of list) {
+    if (arts[i] !== art) return;   // 다른 문제·풀이로 바뀜
+    if (c.sec) { if (!c.sec.startsWith("먼저")) { rt.readDone = true; updateToc(); } box.append(h("div", { class: "tk-sec", "data-sec": c.sec.startsWith("먼저") ? "read" : "" }, c.sec)); continue; }
+    n++;
+    const last = n === total;
+    await tkChunk(box, c, `tk${P.n}-${i}-${n}-`, i, last ? (i === P.steps.length - 1 ? "네 · 마무리" : "네 · 다음 단계") : "네, 이해했어요");
+  }
+  if (arts[i] !== art) return;
+  rt.busy = false; rt.tkDone = true; renderActions(art, i);
+  finishStep(art, i);
+}
+async function tkChunk(box, c, seed, i, yesLabel) {
+  const wrap = h("div", { class: "tk" }); box.append(wrap);
+  const items = tkWrite(wrap, c.l, c.g, seed);
+  markHL(c.hl);
+  near(wrap);
+  await play(items);
+  await tkWait(250);
+  const b = bubble(c.s); wrap.append(b); near(b);
+  await tkWait(400);
+  return tkAsk(wrap, c, seed, i, yesLabel);
+}
+function tkAsk(wrap, c, seed, i, yesLabel) {
+  return new Promise(done => {
+    const ask = h("div", { class: "tk-ask" }), asked = new Set();
+    let extra = 0;   // '그래도 모르겠어요' 횟수 (단계의 d1 → d2)
+    const S = P.steps[i], deeps = c.read ? [] : [S.d1, S.d2].filter(Boolean);
+    const put = () => { wrap.append(ask); near(ask); };
+    const yesNo = again => {
+      ask.innerHTML = "";
+      ask.append(h("span", { class: "tk-q" }, again ? "이제 이해했어요?" : "이해했어요?"),
+        tkBtn(yesLabel, "primary", () => { ask.remove(); wrap.append(h("div", { class: "tk-ok" }, "✓ 이해했어요")); done(); }),
+        tkBtn(again ? "아직이요" : "아니요", "", pick));
+      put();
+    };
+    const answer = async (label, lines, g, s, hl) => {
+      ask.remove();
+      wrap.append(bubble(handText(label), true));
+      markHL(hl);
+      const items = tkWrite(wrap, lines, g, seed + "a" + asked.size + extra);
+      if (items.length) { near(wrap.lastChild); await play(items); }
+      if (s) { await tkWait(200); const b = bubble(s); wrap.append(b); near(b); await tkWait(300); }
+      yesNo(true);
+    };
+    const pick = () => {
+      ask.innerHTML = "";
+      const qs = h("div", { class: "tk-qs" });
+      (c.q || []).forEach((Q, k) => qs.append(tkBtn((asked.has(k) ? "✓ " : "") + handText(Q.q), "q" + (asked.has(k) ? " done" : ""), () => { asked.add(k); answer(Q.q, Q.l, Q.g, Q.s, Q.hl); })));
+      // 질문에 없으면: 이 단계를 더 자세히(d1) → 다른 방법(d2) → 개념 설명 탭
+      if (extra < deeps.length) {
+        const D = deeps[extra];
+        qs.append(tkBtn(extra === 0 ? "여기 없어요 · 더 자세히 설명해 주세요" : "그래도 모르겠어요 · 다른 방법으로", "q other", () => { extra++; answer(extra === 1 ? "더 자세히 설명해 주세요" : "다른 방법으로 설명해 주세요", D.l, D.g, null); }));
+      } else qs.append(tkBtn("개념 설명 탭에서 기초부터 볼래요", "q other", () => showTab("concepts")));
+      ask.append(h("span", { class: "tk-q" }, "어떤 게 궁금해요?"), qs);
+      put();
+    };
+    yesNo(false);
+  });
+}
 function renderStep(i, opt = {}, dir = 1, snap = null) {
   const S = P.steps[i], rt = runtime[i];
   current = i; state.steps[i].seen = true; updateToc();
@@ -1172,6 +1280,8 @@ function renderStep(i, opt = {}, dir = 1, snap = null) {
   box.addEventListener("click", skipAll);
   $("[data-replay]", art).addEventListener("click", () => { skipAll(); write(); });
   if (!opt.quiet) { curlAway(snap, dir); scrollTo($(".stepbar")); }
+  const T = tkOf(i);
+  if (T) { tkRun(art, i, T); return; }
   rt.busy = true; renderActions(art, i);
   write().then(() => { rt.busy = false; renderActions(art, i); });
 }
