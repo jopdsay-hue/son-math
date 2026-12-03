@@ -387,7 +387,7 @@ async function listPage(only) {
   const all = S.flatMap(s => s.items), done = all.filter(p => (statusOf(p.k) || {}).st === "ok").length;
   app.append(h("header", {},
     h("div", { class: "eyebrow" }, "고1 2학기 기말 · 공통수학2 (명제 ~ 유리·무리함수)"),
-    h("h1", {}, "손풀이 수학 문제"),
+    h("div", { class: "top-row" }, h("h1", {}, "손풀이 수학 문제"), h("a", { class: "btn small ghost admin-btn", href: "#admin" }, "관리자")),
     h("p", { class: "lede" }, `${S.length}개 묶음 · ${all.length}문제 · 맞힌 문제 ${done}개. 문제를 고르면 먼저 직접 풀고, 막히면 손글씨 풀이를 한 단계씩 볼 수 있어요.`)));
   const open = only || store.get("lastSet", null);
   for (const g of [...new Set(S.map(s => s.g))]) {
@@ -438,19 +438,17 @@ async function problemPage(key) {
   }
   const bodyNodes = [...card.children].slice(1);   // 문제 본문만 (팝업에 복사해 씀)
   const ids = [...new Set([...P.steps, ...((P.fast && P.fast.steps) || [])].flatMap(s => s.c || []))].filter(id => C[id]);
-  if (ids.length) {
-    const chips = h("div", { class: "chips" });
-    ids.forEach(id => chips.append(h("button", { type: "button", class: "chip", onclick: () => openConcept(id), html: `${esc(C[id].name)}<small>${esc(C[id].lv)}</small>` })));
-    card.append(h("div", { class: "label" }, "필요한 개념 · 눌러서 보기"), chips);
-  }
   colQ.append(card);
   if (P.var && SET.id === "book") colQ.append(variantCard());
   setupPeek(card, bodyNodes);
-  // 문제 아래 탭: 풀이 보기(기본) | 직접 풀기 (하나만 보여서 화면이 짧아짐)
+  // 문제 아래 큰 탭 3개: 풀이 보기(기본) | 직접 풀기 | 개념 설명. 탭을 오가도 각 탭 화면은 그대로 남아 있음
   const tabs = h("div", { class: "seg main-tabs", role: "tablist", "aria-label": "문제 공부 방법" });
-  const panes = { solve: h("div", { class: "tabpane", id: "pane-solve", role: "tabpanel", "aria-labelledby": "mt-solve", hidden: "" }), steps: h("div", { class: "tabpane", id: "pane-steps", role: "tabpanel", "aria-labelledby": "mt-steps" }) };
-  [["steps", "풀이 보기"], ["solve", "직접 풀기"]].forEach(([m, label]) => tabs.append(h("button", { type: "button", role: "tab", id: "mt-" + m, "data-tab": m, "aria-selected": m === "steps" ? "true" : "false", "aria-controls": "pane-" + m, onclick: () => showTab(m) }, label)));
+  const pane = (m, on) => h("div", { class: "tabpane", id: "pane-" + m, role: "tabpanel", "aria-labelledby": "mt-" + m, hidden: on ? null : "" });
+  const panes = { steps: pane("steps", true), solve: pane("solve"), concepts: pane("concepts") };
+  [["steps", "풀이 보기"], ["solve", "직접 풀기"], ["concepts", "개념 설명"]].forEach(([m, label]) => tabs.append(h("button", { type: "button", role: "tab", id: "mt-" + m, "data-tab": m, "aria-selected": m === "steps" ? "true" : "false", "aria-controls": "pane-" + m, onclick: () => showTab(m) }, label)));
+  TAB = { now: "steps", y: {} };
   panes.solve.append(solveCard());
+  panes.concepts.append(conceptsCard(ids));
   // 풀이 보기: 위에 단계 진행 막대, 아래에 지금 단계 하나만
   const toc = h("div", { class: "stepper", id: "toc", role: "list" });
   const tocNote = h("p", { class: "note" }, "번호를 누르면 그 단계로 가요.");
@@ -466,7 +464,7 @@ async function problemPage(key) {
   tocCard.append(toc, tocNote);
   flow = h("div", { id: "flow" });
   panes.steps.append(tocCard, flow);
-  colS.append(tabs, panes.solve, panes.steps, faqCard());
+  colS.append(tabs, panes.steps, panes.solve, panes.concepts);
   app.append(nav());
   buildToc(toc);
   // 손글씨 폭을 정확히 재려면 쓰는 한글 글자를 먼저 받아 둠 (구글 폰트가 필요한 조각만 받음)
@@ -554,12 +552,23 @@ function setMode(m) {
   if (note) note.textContent = m === "fast" ? "빠른풀이는 시험장에서 빨리 푸는 방법이에요. 기본풀이를 이해한 뒤 보면 좋아요." : "번호를 누르면 그 단계로 가요.";
   if (!$("#pane-steps").hidden) startAt(0);
 }
-// 문제 아래 탭: 직접 풀기 | 풀이 보기. 풀이 보기를 처음 열면 1단계부터
+// 문제 아래 탭: 풀이 보기 | 직접 풀기 | 개념 설명.
+// 탭 화면은 숨기기만 하고 지우지 않아서, 다른 탭에 갔다 와도 보던 단계·도움 설명·퀴즈가 그대로 있음.
+// 탭마다 보던 스크롤 위치도 기억했다가 돌아오면 그 자리로.
+let TAB = { now: "steps", y: {} };
 function showTab(m) {
+  const tabsBar = $(".main-tabs");
+  if (TAB.now !== m) TAB.y[TAB.now] = window.scrollY;
   document.querySelectorAll(".main-tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === m ? "true" : "false"));
-  $("#pane-solve").hidden = m !== "solve"; $("#pane-steps").hidden = m !== "steps";
+  ["steps", "solve", "concepts"].forEach(k => { const p = $("#pane-" + k); if (p) p.hidden = k !== m; });
+  const first = !(m in TAB.y) && TAB.now !== m;
+  TAB.now = m;
   if (m === "solve") { if (pad) pad.resize(); startSolveTimer(); }
   if (m === "steps" && current === -1 && !arts.length) startAt(0);
+  if (m === "concepts") openFirstConcept();
+  // 돌아온 탭은 보던 자리로, 처음 여는 탭은 탭 막대가 화면 위쪽에 오게
+  if (m in TAB.y) window.scrollTo(0, TAB.y[m]);
+  else if (first && tabsBar && tabsBar.getBoundingClientRect().top < 0) tabsBar.scrollIntoView({ block: "start" });
 }
 // ---------- 꿀팁 · 변형 퀴즈 · 꼬리 질문 ----------
 function tipOf(ref) {
@@ -612,26 +621,49 @@ function variantQuizzes(parent) {
   };
   next();
 }
-// 자주 묻는 질문 카드 (오른쪽 아래, 언제든). 선생님께 질문은 단계 안에서 '또 모르겠어요' 뒤에만 열림
-function faqCard() {
-  const card = h("section", { class: "card", "aria-labelledby": "qtitle" }, h("div", { class: "label", id: "qtitle" }, "자주 묻는 질문 · 눌러서 보기"));
-  const list = h("div", { class: "chips" }), out = h("div", { class: "extra" });
-  (P.faq || []).forEach((f, n) => {
-    const b = h("button", { type: "button", class: "chip", "aria-pressed": "false" }, f.q);
-    b.addEventListener("click", () => {
-      if (b.getAttribute("aria-pressed") === "true") return;
-      b.setAttribute("aria-pressed", "true");
-      const block = h("div", { class: "block faqcard" }, h("div", { class: "label" }, "질문: " + f.q));
-      out.prepend(block);
-      const items = writeLines(linesBox(block), f.a, `fq${P.n}-${n}-`);
-      const t = tipOf(f.tip); if (t) { const c = tipCard(t, "fqt" + n); block.append(c.card); items.push({ type: "gap", dur: 200 }, ...c.items); }
-      scrollTo(block); play(items);
-    });
-    list.append(b);
-  });
-  card.append(list, out);
-  if (!(P.faq || []).length) card.hidden = true;
+// ---------- 개념 설명 탭: 이 문제에 필요한 개념을 선생님 설명처럼 (concepts.json 의 d: 소제목별 손글씨 + 그림) ----------
+// 개념마다 접힌 카드. 펼치면 그때 손글씨로 써 줌(한 번 쓴 카드는 그대로 둠). 탭을 처음 열면 첫 개념이 펼쳐짐
+function conceptsCard(ids) {
+  const card = h("section", { class: "card concepts-tab", "aria-labelledby": "ctitle" }, h("div", { class: "label", id: "ctitle" }, ids.length ? `이 문제에 필요한 개념 ${ids.length}개` : "개념 설명"));
+  if (!ids.length) { card.append(h("p", { class: "note" }, "이 문제에 따로 정리한 개념이 없어요.")); return card; }
+  card.append(h("p", { class: "note" }, "개념 이름을 누르면 선생님 설명이 펼쳐져요."));
+  ids.forEach((id, k) => card.append(conceptItem(id, k)));
   return card;
+}
+function conceptSections(c) {
+  if (c.d && c.d.length) return c.d;
+  return [{ t: "핵심 정리", l: c.l }, { t: "더 쉽게", l: c.e }];   // 자세한 설명(d)이 아직 없는 개념
+}
+function conceptItem(id, k) {
+  const c = C[id];
+  const body = h("div", { class: "cx-body", id: "cx-" + id, hidden: "" });
+  const head = h("button", { type: "button", class: "cx-head", "aria-expanded": "false", "aria-controls": "cx-" + id },
+    h("span", { class: "cx-n" }, String(k + 1)), h("span", { class: "cx-name" }, c.name), h("small", {}, c.lv), h("span", { class: "cx-arrow", "aria-hidden": "true" }, "▾"));
+  const item = h("div", { class: "cx", "data-id": id }, head, body);
+  let built = false;
+  const write = () => {
+    body.innerHTML = ""; let items = [];
+    conceptSections(c).forEach((s, j) => {
+      const sec = h("div", { class: "cx-sec" }, h("div", { class: "cx-t" }, s.t));
+      body.append(sec);
+      items.push(...writeLines(linesBox(sec), s.l, `cx${id}-${j}-`));
+      if (s.g) { const f = figureNode(s.g, `cxg${id}-${j}`, true); sec.append(f.node); items.push({ type: "gap", dur: 150 }, ...f.items); }
+      items.push({ type: "gap", dur: 250 });
+    });
+    const again = h("button", { type: "button", class: "btn small ghost", onclick: () => { skipAll(); play(write()); } }, "다시 쓰기");
+    body.append(h("div", { class: "cx-foot" }, again));
+    return items;
+  };
+  head.addEventListener("click", () => {
+    const open = head.getAttribute("aria-expanded") !== "true";
+    head.setAttribute("aria-expanded", open ? "true" : "false"); body.hidden = !open; item.classList.toggle("open", open);
+    if (open && !built) { built = true; play(write()); if (!state.conceptsViewed.includes(id)) state.conceptsViewed.push(id); }
+  });
+  return item;
+}
+function openFirstConcept() {
+  const first = $(".concepts-tab .cx-head");
+  if (first && !$(".concepts-tab .cx.open") && !first.dataset.auto) { first.dataset.auto = "1"; first.click(); }
 }
 // '선생님께 질문 남기기': 질문을 기기에 남기고, 실험판이면 claude -p 답을 바로 손글씨로 보여 줌
 async function askTeacher(ta, btn, status, step, makeBlock) {
@@ -698,16 +730,15 @@ function solveCard() {
   const card = h("section", { class: "card", id: "solve", "aria-labelledby": "stitle" }, h("div", { class: "label", id: "stitle" }, "답 내기 · 정답을 고르거나 풀이를 제출해요"));
   const seg = h("div", { class: "seg", role: "tablist", "aria-label": "답을 내는 방법" });
   const panes = {};
-  [["answer", "정답 입력"], ["pen", "풀이 쓰기"], ["photo", "사진으로 내기"]].forEach(([m, label], k) => {
+  [["answer", "정답 입력"], ["pen", "풀이 쓰기"]].forEach(([m, label], k) => {
     const b = h("button", { type: "button", role: "tab", id: "tab-" + m, "aria-selected": k === 0 ? "true" : "false", "aria-controls": "pane-" + m }, label);
     b.addEventListener("click", () => { seg.querySelectorAll("button").forEach(x => { const on = x === b; x.setAttribute("aria-selected", on); panes[x.id.slice(4)].hidden = !on; }); if (m === "pen") pad.resize(); });
     seg.append(b);
     panes[m] = h("div", { class: "pane", id: "pane-" + m, role: "tabpanel", "aria-labelledby": "tab-" + m, hidden: k === 0 ? null : "" });
   });
-  card.append(seg, panes.answer, panes.pen, panes.photo, h("div", { id: "solveResult", "aria-live": "polite" }), h("div", { id: "subs" }));
+  card.append(seg, panes.answer, panes.pen, h("div", { id: "solveResult", "aria-live": "polite" }), h("div", { id: "subs" }));
   buildAnswer(panes.answer);
   pad = setupPad(panes.pen);
-  setupPhoto(panes.photo);
   setTimeout(renderSubs, 0);
   return card;
 }
@@ -873,7 +904,7 @@ function buildAnswer(pane, opt = {}) {
     });
     pane.append(form, note);
   } else {
-    if (!opt.compact) pane.append(h("p", { class: "note" }, P.type === "proof" ? "증명은 '풀이 쓰기'나 '사진으로 내기'로 제출하면 선생님이 확인해 줘요. 아래에서 모범 답안을 볼 수도 있어요." : "이 문제는 답이 식이나 문장이라, 답을 확인하고 스스로 맞았는지 표시해요."));
+    if (!opt.compact) pane.append(h("p", { class: "note" }, P.type === "proof" ? "증명은 '풀이 쓰기'로 제출하면 선생님이 확인해 줘요. 아래에서 모범 답안을 볼 수도 있어요." : "이 문제는 답이 식이나 문장이라, 답을 확인하고 스스로 맞았는지 표시해요."));
     const show = h("button", { type: "button", class: "btn primary" }, "정답 확인하기");
     show.addEventListener("click", () => {
       show.disabled = true;
@@ -1024,42 +1055,6 @@ function setupPad(pane) {
   buildAnswer($("[data-ans]", pane), { result: $("[data-res]", pane), compact: true, onResult: ok => chk.open(!ok) });
   return { resize };
 }
-// 사진: 긴 변 1280px, JPEG 0.72 로 줄여서 저장 (휴대폰 원본 3~10MB → 보통 100~250KB)
-const PHOTO_MAX = 1280, PHOTO_Q = 0.72;
-async function shrinkPhoto(f) {
-  const src = URL.createObjectURL(f);
-  try {
-    const im = new Image();
-    await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = src; });   // decode() 는 화면이 안 보일 때 멈출 수 있어 onload 로
-    const k = Math.min(1, PHOTO_MAX / Math.max(im.naturalWidth, im.naturalHeight));
-    const w = Math.round(im.naturalWidth * k), hh = Math.round(im.naturalHeight * k);
-    const c = document.createElement("canvas"); c.width = w; c.height = hh;
-    const ctx = c.getContext("2d"); ctx.imageSmoothingQuality = "high"; ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, hh); ctx.drawImage(im, 0, 0, w, hh);
-    const blob = await new Promise(res => c.toBlob(res, "image/jpeg", PHOTO_Q));
-    if (!blob) throw new Error("encode");
-    return { blob, w, h: hh };
-  } finally { URL.revokeObjectURL(src); }
-}
-const toDataURL = blob => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
-function setupPhoto(pane) {
-  pane.innerHTML = `<div class="ask-row"><label class="btn">카메라로 찍기<input type="file" accept="image/*" capture="environment" hidden></label><label class="btn">앨범에서 고르기<input type="file" accept="image/*" hidden></label></div>
-    <img class="photo-prev" alt="제출할 풀이 사진" hidden><p class="note" data-size hidden></p>
-    <p class="note">풀이 전체가 보이게, 밝은 곳에서 위에서 내려다보고 찍어 주세요. 사진은 글씨가 읽히는 크기까지 줄여서 저장해요.</p>
-    <p class="status" aria-live="polite"></p>
-    <div class="pen-ans"><div class="label">정답 적기</div><div data-ans></div></div>
-    <div data-res aria-live="polite"></div>`;
-  const img = $(".photo-prev", pane), status = $(".status", pane), note = $("[data-size]", pane);
-  let photo = null, url = null;
-  pane.querySelectorAll("input[type=file]").forEach(inp => inp.addEventListener("change", async e => {
-    const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return;
-    status.textContent = "사진을 줄이는 중이에요...";
-    try { photo = await shrinkPhoto(f); if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(photo.blob); img.src = url; img.hidden = false; note.textContent = `제출할 사진 ${photo.w}×${photo.h} · ${fmt(photo.blob.size)} (원본 ${fmt(f.size)})`; note.hidden = false; status.textContent = ""; }
-    catch (err) { status.textContent = "이 사진은 열 수 없어요. 다른 사진을 골라 주세요."; }
-  }));
-  // 사진 아래 정답 칸 → 틀렸을 때만 '틀린 풀이 확인하기'(실험판 AI)
-  const chk = checkBox(pane, async () => photo ? { url: await toDataURL(photo.blob) } : null, { gated: true });
-  buildAnswer($("[data-ans]", pane), { result: $("[data-res]", pane), compact: true, onResult: ok => chk.open(!ok) });
-}
 // ---------- 틀린 풀이 확인 (실험판: Sonnet 이 손풀이 사진에서 틀린 곳을 찾아 빨갛게 표시) ----------
 function checkBox(pane, getShot, opt = {}) {
   const btn = h("button", { type: "button", class: "btn chk-btn" }, opt.gated ? "🔍 틀린 풀이 확인하기" : "🔍 틀린 풀이 확인");
@@ -1072,7 +1067,7 @@ function checkBox(pane, getShot, opt = {}) {
   if (opt.gated) wrap.prepend(h("p", { class: "note" }, "답이 틀렸어요. AI가 내 풀이에서 틀린 곳을 찾아 표시해 줘요."));
   btn.addEventListener("click", async () => {
     let shot = null; try { shot = await getShot(); } catch (e) {}
-    if (!shot) { status.textContent = "먼저 풀이를 쓰거나 사진을 골라 주세요."; return; }
+    if (!shot) { status.textContent = "먼저 풀이를 써 주세요."; return; }
     const day = new Date().toISOString().slice(0, 10), used = store.get("chk-" + KEY, {});
     if ((used[day] || 0) >= CHECK_DAILY) { status.textContent = `이 문제는 오늘 ${CHECK_DAILY}번 확인했어요. 풀이 보기로 단계를 확인하거나 내일 다시 해 봐요.`; return; }
     status.textContent = ""; btn.disabled = true; res.innerHTML = "";
@@ -1474,23 +1469,80 @@ function renderFinal() {
   A.append(h("a", { class: "btn", href: "#" }, "목록으로"));
   A.append(h("button", { type: "button", class: "btn small ghost", onclick: () => startAt(P.steps.length - 1) }, "← 마지막 단계"));
 }
-function openConcept(id) {
-  const c = C[id];
-  const ov = h("div", { class: "overlay" });
-  const close = () => { ov.remove(); document.removeEventListener("keydown", onKey); };
-  const onKey = e => { if (e.key === "Escape") close(); };
-  const btn = h("button", { type: "button", class: "btn small", onclick: close }, "닫기");
-  const dr = h("div", { class: "drawer", role: "dialog", "aria-modal": "true", "aria-label": c.name }, h("div", { class: "drawer-head" }, h("h2", {}, `${c.name} · ${c.lv}`), btn));
-  ov.append(dr); document.body.append(ov);
-  document.addEventListener("keydown", onKey);
-  ov.addEventListener("click", e => { if (e.target === ov) close(); });
-  btn.focus();
-  const items = writeLines(linesBox(dr), c.l, `d${id}-`);
-  const more = h("button", { type: "button", class: "btn small" }, "더 쉽게 보기");
-  more.addEventListener("click", () => { more.remove(); const b = h("div", { class: "concept" }, h("div", { class: "label" }, "더 쉽게")); dr.append(b); play(writeLines(linesBox(b), c.e, `de${id}-`)); });
-  dr.append(more);
-  play(items);
-  if (!state.conceptsViewed.includes(id)) state.conceptsViewed.push(id);
+
+/* =========================== 접속자 수 · 관리자 =========================== */
+// 날짜별 접속자 수: 홈페이지(github.io)에서만 셈. 같은 기기·브라우저는 하루에 한 번만 (한국 시간 기준 날짜).
+// 무료 카운터 서비스 abacus.jasoncameron.dev 를 씀 (가입 없음, 이름 없이 숫자만 올라감, 6개월 동안 안 쓰인 날짜 칸은 지워질 수 있음, 10초에 30번까지)
+const VISIT = { ns: "sonmath-k7q2v9x4", api: "https://abacus.jasoncameron.dev" };
+const kstDay = (d = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);   // 2026-12-04
+const dayKey = day => "d" + day.replace(/-/g, "");
+function countVisit() {
+  if (!/\.github\.io$/.test(location.hostname)) return;   // 내 컴퓨터(실험판)에서 연 것은 세지 않음
+  const today = kstDay();
+  if (store.get("visit") === today) return;
+  store.set("visit", today);
+  for (const k of [dayKey(today), "total"]) fetch(`${VISIT.api}/hit/${VISIT.ns}/${k}`, { cache: "no-store" }).catch(() => {});
+}
+// 관리자 비밀번호는 화면 코드에 그대로 적지 않고 해시만 둠 (간단한 잠금 · 진짜 보안 장치는 아님)
+const pinHash = s => { let x = 2166136261; for (const ch of "son-math:" + s) { x ^= ch.charCodeAt(0); x = Math.imul(x, 16777619) >>> 0; } return x.toString(16); };
+const ADMIN_PIN = "e438903f";
+const adminOK = () => { try { return sessionStorage.getItem("mhw-admin") === "1"; } catch (e) { return false; } };
+function adminPage() {
+  document.title = "관리자 · 손풀이 수학";
+  app.innerHTML = ""; app.classList.remove("prob");
+  if (peekOff) { peekOff(); peekOff = null; }
+  app.append(h("div", { class: "pager" }, h("a", { class: "btn small", href: "#" }, "← 목록"), h("span"), h("span")));
+  app.append(h("header", {}, h("div", { class: "eyebrow" }, "관리자"), h("h1", {}, "날짜별 접속자 수")));
+  if (!adminOK()) {
+    const inp = h("input", { class: "ans-in", type: "password", inputmode: "numeric", autocomplete: "off", "aria-label": "비밀번호", placeholder: "비밀번호" });
+    const msg = h("p", { class: "status", "aria-live": "polite" });
+    const form = h("form", { class: "ask-row", novalidate: "" }, inp, h("button", { class: "btn primary", type: "submit" }, "들어가기"));
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      if (pinHash(inp.value.trim()) === ADMIN_PIN) { try { sessionStorage.setItem("mhw-admin", "1"); } catch (err) {} adminPage(); }
+      else { msg.textContent = "비밀번호가 달라요."; inp.value = ""; inp.focus(); }
+    });
+    app.append(h("section", { class: "card" }, h("div", { class: "label" }, "비밀번호를 넣어 주세요"), form, msg));
+    inp.focus();
+    return;
+  }
+  const sum = h("div", { class: "visit-sum" }), list = h("div", { class: "visit-list" }), status = h("p", { class: "note", "aria-live": "polite" }, "불러오는 중…");
+  const more = h("button", { type: "button", class: "btn small" }, "이전 4주 더 보기");
+  app.append(h("section", { class: "card" }, h("div", { class: "label" }, "요약"), sum),
+    h("section", { class: "card" }, h("div", { class: "label" }, "날짜별 (한국 시간 · 같은 기기는 하루 한 번)"), status, list, h("div", { class: "ask-row" }, more)),
+    h("p", { class: "note" }, "홈페이지(github.io)에서 연 것만 세요. 내 컴퓨터 실험판에서 연 것은 빠져요. 이 기능을 넣은 날부터 셉니다."));
+  const get = k => fetch(`${VISIT.api}/get/${VISIT.ns}/${k}`, { cache: "no-store" }).then(r => r.status === 404 ? { value: 0 } : r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))).then(j => +j.value || 0);
+  const WEEK = ["일", "월", "화", "수", "목", "금", "토"];
+  const days = []; let shown = 0, max = 1;
+  const rows = [];
+  const draw = () => {
+    max = Math.max(1, ...days.map(d => d.n));
+    list.innerHTML = "";
+    days.forEach(d => {
+      const [y, mo, da] = d.day.split("-").map(Number), wd = WEEK[new Date(Date.UTC(y, mo - 1, da)).getUTCDay()];
+      list.append(h("div", { class: "visit-row" + (wd === "일" || wd === "토" ? " we" : "") },
+        h("span", { class: "vd" }, `${mo}월 ${da}일 (${wd})`),
+        h("span", { class: "vbar" }, h("i", { style: `width:${(100 * d.n / max).toFixed(1)}%` })),
+        h("span", { class: "vn" }, `${d.n}명`)));
+    });
+    const s7 = days.slice(0, 7).reduce((a, d) => a + d.n, 0);
+    sum.innerHTML = "";
+    [["오늘", days[0] ? days[0].n : 0], ["어제", days[1] ? days[1].n : 0], ["최근 7일", s7], ["지금까지 모두", rows.total ?? "…"]].forEach(([k, v]) => sum.append(h("div", { class: "vs" }, h("span", { class: "k" }, k), h("b", {}, `${v}명`))));
+  };
+  const load = async () => {
+    more.disabled = true; status.textContent = "불러오는 중…"; status.hidden = false;
+    const want = [];
+    for (let i = shown; i < shown + 28; i++) want.push(kstDay(new Date(Date.now() - i * 864e5)));
+    try {
+      const [vals, total] = await Promise.all([Promise.all(want.map(d => get(dayKey(d)))), rows.total === undefined ? get("total") : Promise.resolve(rows.total)]);
+      rows.total = total;
+      want.forEach((d, i) => days.push({ day: d, n: vals[i] }));
+      shown += 28; status.hidden = true; draw();
+    } catch (e) { status.textContent = "접속자 수를 불러오지 못했어요. 잠시 뒤(10초쯤) 다시 눌러 주세요."; }
+    more.disabled = false;
+  };
+  more.addEventListener("click", load);
+  load();
 }
 
 /* =========================== 시작 =========================== */
@@ -1502,6 +1554,7 @@ function route() {
   const m = /^(p\d+|[a-z]+\d-\d\d)(?:\/(\d+|all))?$/.exec(hs);
   const s = /^set=([a-z0-9]+)$/.exec(hs);
   window.scrollTo(0, 0);
+  if (hs === "admin") { adminPage(); return; }
   (m ? problemPage(m[1]).then(() => { if (m[2]) openDirect(m[2]); }) : listPage(s && s[1])).catch(e => { app.innerHTML = `<p class="note">불러오지 못했어요. (${esc(e.message)})</p>`; });
 }
 // #p151/2 : 2단계 바로 열기, #p151/all : 검수용(모든 단계·개념·퀴즈를 한 번에 펼침)
@@ -1535,5 +1588,5 @@ function openDirect(arg) {
 }
 // 다른 페이지(풀이 고르기 등)에서 손글씨·수식·그래프 그리기만 빌려 쓸 때: window.MHW_EMBED = true 로 먼저 표시
 window.MHW = { tex, renderLine, writeLines, linesBox, figureNode, play, skipAll };
-if (!window.MHW_EMBED) { window.addEventListener("hashchange", route); route(); }
+if (!window.MHW_EMBED) { window.addEventListener("hashchange", route); route(); countVisit(); }
 })();

@@ -361,3 +361,44 @@ button:focus-visible,textarea:focus-visible,input:focus-visible,a:focus-visible,
 .var-res{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 .var-ok{color:var(--green);font-weight:700;margin:0}
 .var-no{color:var(--red);font-weight:700;margin:0}
+/* 문제 아래 큰 탭 3개: 풀이 보기 | 직접 풀기 | 개념 설명 */
+.main-tabs{padding:5px;gap:5px;border-radius:12px}
+.main-tabs button{font-size:16px;font-weight:700;padding:13px 4px;border-radius:9px}
+.main-tabs button[aria-selected="true"]{background:var(--accent);color:var(--accent-ink);box-shadow:none}
+@media (max-width:380px){.main-tabs button{font-size:15px;padding:12px 2px}}
+/* 개념 설명 탭: 개념마다 접히는 노트 카드 */
+.concepts-tab{gap:12px}
+.cx{border:1px solid var(--note-line);border-radius:10px;background:var(--note);overflow:hidden}
+.cx-head{display:flex;align-items:center;gap:10px;width:100%;font:inherit;text-align:left;padding:12px 14px;border:0;background:transparent;color:var(--ink);cursor:pointer}
+.cx-head:hover .cx-name{color:var(--accent)}
+.cx-n{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent);font-size:13px;font-weight:700}
+.cx-name{font-size:16px;font-weight:700;min-width:0}
+.cx-head small{color:var(--muted);font-size:12px;flex:none}
+.cx-arrow{margin-left:auto;color:var(--muted);transition:transform .2s}
+.cx.open .cx-arrow{transform:rotate(180deg)}
+.cx-body{padding:4px 14px 14px 22px;display:flex;flex-direction:column;gap:14px;background-image:linear-gradient(90deg,transparent 9px,var(--note-margin) 9px,var(--note-margin) 11px,transparent 11px)}
+.cx-sec{display:flex;flex-direction:column;gap:4px;min-width:0}
+.cx-t{font-size:13px;font-weight:700;color:var(--accent);border-bottom:1px dashed var(--note-line);padding-bottom:3px}
+.cx-foot{display:flex;justify-content:flex-end}
+/* 목록 위 관리자 버튼 · 관리자(접속자 수) 화면 */
+.top-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.admin-btn{flex:none;margin-top:4px;font-size:12px;color:var(--muted)}
+.visit-sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+@media (max-width:520px){.visit-sum{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.vs{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.vs .k{font-size:12px;color:var(--muted)}
+.vs b{font-size:20px;font-variant-numeric:tabular-nums}
+.visit-list{display:flex;flex-direction:column;gap:4px}
+.visit-row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.5em;align-items:center;gap:10px;font-size:14px}
+.visit-row.we .vd{color:var(--red,#cf3f37)}
+.vbar{height:12px;background:var(--bg);border-radius:6px;overflow:hidden}
+.vbar i{display:block;height:100%;background:var(--accent);border-radius:6px;min-width:2px}
+.vn{text-align:right;font-variant-numeric:tabular-nums}
+/* 개념 설명: 좁은 화면에서도 손글씨 줄이 잘리지 않게 (긴 줄은 칸 폭에 맞춰 조금 작게) */
+.cx-body .lines{overflow-x:visible}
+.cx-body svg.hw{max-width:100%}
+@media (max-width:520px){
+  .concepts-tab{padding:12px 10px}
+  .cx-head{padding:11px 10px}
+  .cx-body{padding:4px 8px 12px 18px}
+}
