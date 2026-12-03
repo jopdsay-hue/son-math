@@ -91,56 +91,25 @@ function tex(s) {
   return String(s).split("$").map((part, k) => k % 2 ? `<span class="mx">${mathHTML(part)}</span>` : esc(part).replace(/\n/g, "<br>")).join("");
 }
 
-/* =========================== 손글씨 =========================== */
-const GLYPHS = {
-  "0": { w: 7.5, s: ["M4 1.2C1 1.2 .8 9.8 3.8 9.9C6.8 10 7 1.3 4 1.2"] },
-  "1": { w: 6.5, s: ["M2 2.8L4.2 1L4.2 10"] },
-  "2": { w: 7.6, s: ["M1.2 3.4C1.4 1.2 3.8 .6 5.2 1.4C6.8 2.4 6.2 4.6 4.6 6.2C3.4 7.4 1.8 8.8 .9 9.8C2.6 9.5 4.8 9.6 6.9 9.9"] },
-  "3": { w: 7.5, s: ["M1.2 2.2C2.8 .4 6.4 .9 6 3.2C5.7 4.8 4 5.2 2.9 5.3C5.4 5.2 7 6.6 6.4 8.4C5.7 10.4 2.2 10.5 .9 8.9"] },
-  "4": { w: 7.8, s: ["M4.9 1L.9 7.4L7.1 7.4", "M5.3 4.3L5.2 10"] },
-  "5": { w: 7.6, s: ["M6.4 1.2L2.1 1.3L1.7 5.1C3 4.1 6.5 4 6.6 7.2C6.6 10 2.6 10.6 .9 8.9"] },
-  "6": { w: 7.4, s: ["M5.9 1.3C3.1 1.1 1 4 1 7C1 9.4 2.8 10.1 4 10C6.4 9.9 6.8 6 4.3 5.8C2.8 5.7 1.5 6.4 1.1 7.4"] },
-  "7": { w: 7.4, s: ["M.9 1.4L6.9 1.2C4.9 4 3.6 7 3.1 10"] },
-  "8": { w: 7.6, s: ["M4 5.3C1.1 4.7 1.2 1.1 4 1.1C6.8 1.1 6.8 4.6 4 5.3C.6 6 .8 10 4 10C7.2 10 7.2 6 4 5.3"] },
-  "9": { w: 7.5, s: ["M6 3.4C5.6 1 1.3 .8 1.2 3.6C1.2 6 5.2 6 6 3.4C6.3 6.4 5.4 8.6 3.2 10"] },
-  "x": { w: 7.2, s: ["M1.1 5C2.5 4.3 3.5 5.5 3.8 7.2C4.1 8.8 5 10 6.3 9.5", "M6.1 4.7C4.5 5.7 2.6 8 .9 10"] },
-  "y": { w: 7.4, s: ["M1 4.6C1 7.2 1.8 8.6 3.4 8.6C5 8.6 6.2 6.8 6.4 4.6C6.4 8.4 6 11.4 4.4 12.4C3.2 13.1 1.8 12.6 1.4 11.8"] },
-  "a": { w: 7.2, s: ["M5.5 5.4C4.6 4 1 4.1 1 7.4C1 10.4 4.8 10.4 5.5 7.4", "M5.6 4.5C5.5 6.6 5.6 8.8 6.7 10"] },
-  "b": { w: 7, s: ["M1.5 1L1.5 10", "M1.6 6.2C2.8 4.3 6 4.4 6 7.3C6 10.3 2.9 10.4 1.6 9"] },
-  "c": { w: 6.4, s: ["M5.6 5.4C4.4 4 1 4.2 1 7.3C1 10.4 4.4 10.4 5.7 9"] },
-  "d": { w: 7.4, s: ["M5.5 5.6C4.6 4.1 1 4.2 1 7.3C1 10.4 4.6 10.3 5.5 8.6", "M5.7 1L5.7 10"] },
-  "k": { w: 6.8, s: ["M1.6 1L1.5 10", "M5.8 4.6L1.7 7.4L6 10"] },
-  "m": { w: 9.6, s: ["M1.2 4.6L1.2 10", "M1.3 6.2C2 4.2 4.6 4.2 4.8 6.6L4.8 10", "M4.9 6.4C5.6 4.2 8.4 4.2 8.4 6.8L8.4 10"] },
-  "n": { w: 7.2, s: ["M1.4 4.6L1.4 10", "M1.5 6.4C2.6 4.2 5.8 4.2 5.8 7L5.8 10"] },
-  "t": { w: 6, s: ["M3 1.8L3 9.2C3 10 4 10.2 5.2 9.6", "M1 4.8L5.4 4.6"] },
-  "f": { w: 6.2, s: ["M5.4 1.6C4.2 .6 2.6 1.2 2.6 3L2.6 10", "M.8 5L5 4.9"] },
-  "g": { w: 7.4, s: ["M5.5 5.4C4.6 4 1 4.1 1 7.2C1 10.2 4.8 10 5.5 7.6", "M5.6 4.6L5.6 11C5.6 13 2.6 13.2 1.4 12"] },
-  "p": { w: 7, s: ["M1.5 4.6L1.4 12.6", "M1.6 5.6C2.9 4 6 4.3 6 7.1C6 10 2.9 10.3 1.6 8.9"] },
-  "q": { w: 7.6, s: ["M5.5 5.6C4.6 4 1 4.2 1 7.2C1 10.3 4.6 10.1 5.5 8.6", "M5.6 4.6L5.6 12.6L6.9 12"] },
-  "O": { w: 9.5, s: ["M5 1.2C1.4 1.2 .8 9.9 4.8 10C8.8 10 9 1.3 5 1.2"] },
-  "+": { w: 8, s: ["M4 4.2L4 9.4", "M1.3 6.8L6.7 6.8"] },
-  "-": { w: 7.8, s: ["M1.3 6.9L6.6 6.8"] },
-  "=": { w: 8, s: ["M1.3 5.6L6.8 5.5", "M1.3 8L6.8 8"] },
-  ">": { w: 8, s: ["M1.5 4.6L6.6 7L1.5 9.4"] },
-  "<": { w: 8, s: ["M6.6 4.6L1.5 7L6.6 9.4"] },
-  "≤": { w: 8, s: ["M6.6 3.6L1.5 6L6.6 8.4", "M1.5 10L6.6 9.9"] },
-  "≥": { w: 8, s: ["M1.5 3.6L6.6 6L1.5 8.4", "M1.5 10L6.6 9.9"] },
-  "≠": { w: 8, s: ["M1.3 5.6L6.8 5.5", "M1.3 8L6.8 8", "M5.4 3.6L2.6 9.8"] },
-  "≈": { w: 8, s: ["M1.2 5.8C2.6 4.6 4 6.8 6.8 5.4", "M1.2 8.4C2.6 7.2 4 9.4 6.8 8"] },
-  "×": { w: 7, s: ["M2.2 5.8L5.2 8.8", "M5.2 5.8L2.2 8.8"] },
-  "(": { w: 4.6, s: ["M3.6 .6C.6 3.6 .6 9 3.6 12"] },
-  ")": { w: 4.6, s: ["M1 .6C4 3.6 4 9 1 12"] },
-  "|": { w: 3.4, s: ["M1.7 .6L1.7 12"] },
-  ",": { w: 3.6, s: ["M2 9.6C2.2 10.6 1.8 11.4 1 12"] },
-  ".": { w: 3.6, s: ["M1.8 9.6L1.9 9.8"] },
-  "→": { w: 9.6, s: ["M1 6.9L8.6 6.8", "M6 4.6L8.6 6.8L6 9.1"] },
-  "√": { w: 8.6, s: ["M.4 6.8L1.9 6.1L4 10.2L7.4 0"] }
-};
-const STRAIGHT = new Set(["√", "×", "|"]);
+/* =========================== 풀이 글씨 (문제집 활자: 한글 명조 + 수식 STIX) =========================== */
+// 한 줄 = SVG 한 장. 단위: 글자 기준선 y=10.2, 줄 높이 약 15.5. 글자는 한 자씩 나타나고 루트·분수 선은 그어짐.
 const SVGNS = "http://www.w3.org/2000/svg";
-const HAND = 13.6;
+const HAND = 13.2;                       // 한글 크기
+const MATHS = 14.6;                      // 수식 글자 크기 (STIX 는 같은 크기에서 한글보다 작아 보여서 조금 크게)
+const BASE_Y = 10.2;
+const F_KR = '"Noto Serif KR", "Nanum Myeongjo", "AppleMyungjo", Batang, serif';
+const F_MATH = '"STIX Two Text", "Times New Roman", "Cambria Math", serif';
 const mctx = document.createElement("canvas").getContext("2d");
-const measure = (ch, size) => { mctx.font = `${size}px "Gamja Flower", "Nanum Pen Script", cursive`; return mctx.measureText(ch).width; };
+const MCACHE = new Map();
+const measure = (ch, size, kind) => {
+  const key = kind + size + ch; if (MCACHE.has(key)) return MCACHE.get(key);
+  mctx.font = kind === "kr" ? `500 ${size}px ${F_KR}` : `${kind === "mi" ? "italic " : ""}${size}px ${F_MATH}`;
+  const w = mctx.measureText(ch).width; MCACHE.set(key, w); return w;
+};
+// 글자 종류: 영문 = 기울인 수식체, 숫자·기호 = 바른 수식체, 그 밖(한글 등) = 명조
+const MATHCH = /[0-9()[\]+\-−=<>≤≥≠≈×÷·,.:;|!'/%∞°π∈∉⊂⊆⊃∩∪∅→←↔⇒⇐⇔∼~^αβγθ△∠⊥∥±]/;
+const kindOf = ch => /[a-zA-Z]/.test(ch) ? "mi" : MATHCH.test(ch) ? "mn" : "kr";
+const REL = new Set(["=", "<", ">", "≤", "≥", "≠", "≈", "→", "⇒", "⇔", "∈", "∉", "⊂", "⊆", "⊃"]);
 function el(tag, attrs = {}, parent) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
 function rng(str) {
   let x = 1779033703 ^ str.length;
@@ -177,7 +146,7 @@ function parse(str, base = "k") {
       else { let e = j; while (e < str.length && /[0-9a-z]/.test(str[e])) e++; body = str.slice(j, e); i = e; }
       const inner = parse(body, color());
       out.push({ ch: "√", color: color() });
-      if (inner.length) inner[inner.length - 1].radEnd = true;
+      if (inner.length) inner[inner.length - 1].radEnd = (inner[inner.length - 1].radEnd || 0) + 1;
       out.push(...inner); continue;
     }
     out.push({ ch: c, color: color() }); i++;
@@ -185,65 +154,80 @@ function parse(str, base = "k") {
   return out;
 }
 const plain = s => String(s).replace(/\{[a-z]:/g, "").replace(/\{([^{}]*)\/\/([^{}]*)\}/g, "($1)/($2)").replace(/[{}]/g, "").replace(/~/g, "  ");
-const jit = (d, r, amt) => d.replace(/-?\d*\.?\d+/g, n => (parseFloat(n) + (r() - 0.5) * amt).toFixed(2));
+// 한 줄(또는 분수의 분자·분모)을 parent 안에 씀. top = 가장 높이 올라간 곳(y, 작을수록 위) → 루트 윗선·보이는 칸 높이에 씀
 function buildRun(parent, str, seed) {
-  const g = el("g", { filter: "url(#ink)" }, parent), r = rng(seed + str), items = [];
-  let x = 0, radX = null;
-  const slope = (r() - 0.5) * 0.016, ph = r() * 6.28;
-  const base = x => slope * x + Math.sin(x * 0.05 + ph) * 0.55;
-  for (const t of parse(str)) {
+  const g = el("g", {}, parent), items = [];
+  let x = 0, top = 99, bottom = -99, prevCh = "";
+  const drop = b => { bottom = Math.max(bottom, b); };
+  const rads = [];   // 열린 루트들: { x, node, top }
+  const lift = t => { top = Math.min(top, t); rads.forEach(R => { R.top = Math.min(R.top, t); }); };
+  const toks = parse(str);
+  for (let ti = 0; ti < toks.length; ti++) {
+    const t = toks[ti], next = toks[ti + 1], nextSp = !next || next.ch === " " || next.ch === "~";
     if (t.frac) {
-      const k = 0.7, barY = 6.7 + base(x);
+      const k = 0.8, barY = 6.6;
       const wrap = s => t.color === "k" ? s : `{${t.color}:${s}}`;
       const gN = el("g", {}, g), gD = el("g", {}, g);
       const rn = buildRun(gN, wrap(t.frac[0]), seed + "n"), rd = buildRun(gD, wrap(t.frac[1]), seed + "d");
-      const w = Math.max(rn.width, rd.width) * k, W = w + 1.6;
-      gN.setAttribute("transform", `translate(${(x + 0.8 + (w - rn.width * k) / 2).toFixed(2)} ${(barY - 0.9 - 10 * k).toFixed(2)}) scale(${k})`);
-      gD.setAttribute("transform", `translate(${(x + 0.8 + (w - rd.width * k) / 2).toFixed(2)} ${(barY + 1.2 - 1 * k).toFixed(2)}) scale(${k})`);
-      const bar = el("path", { d: `M${(x + 0.3).toFixed(2)} ${barY.toFixed(2)}L${(x + W - 0.3).toFixed(2)} ${(barY + 0.1).toFixed(2)}`, class: "c-" + t.color }, g);
-      items.push(...rn.items, { type: "path", node: bar, sp: 0.7 }, ...rd.items, { type: "gap", dur: 40 });
-      x += W + 0.6; continue;
-    }
-    if (t.ch === " ") { x += 3.1 + r() * 1.1; items.push({ type: "gap", dur: 40 + r() * 70 }); continue; }
-    if (t.ch === "~") { x += 11; continue; }
-    const small = t.sup || t.sub, k = small ? 0.62 : 1;
-    const G = GLYPHS[t.ch];
-    if (G) {
-      const straight = STRAIGHT.has(t.ch), isRad = t.ch === "√";
-      const by = base(x) + (t.sup ? -0.4 : t.sub ? 5.4 : 0);
-      const outer = el("g", { class: "c-" + t.color, transform: `translate(${x.toFixed(2)} ${by.toFixed(2)}) scale(${k})` }, g);
-      const s = isRad ? 1 : 0.9 + r() * 0.18, sk = straight ? 0 : -10 + r() * 7, rot = straight ? 0 : (r() - 0.5) * 6;
-      const dx = isRad ? 0 : (r() - 0.5) * 0.5, dy = isRad ? 0 : (r() - 0.5) * 0.9;
-      const shift = -10 * Math.tan(sk * Math.PI / 180);
-      const inner = el("g", { transform: `translate(${(dx + shift).toFixed(2)} ${dy.toFixed(2)}) rotate(${rot.toFixed(2)} ${G.w / 2} 10) skewX(${sk.toFixed(1)}) scale(${s.toFixed(3)})` }, outer);
-      const sw = (0.95 + r() * 0.35).toFixed(2);
-      for (const d of G.s) { const p = el("path", { d: isRad ? d : jit(d, r, 0.7) }, inner); p.style.strokeWidth = sw; items.push({ type: "path", node: p, sp: 0.75 + r() * 0.6 }); }
-      items.push({ type: "gap", dur: 15 + r() * 55 });
-      if (isRad) { radX = x + 7.4 * k; x += G.w * k; continue; }
-      x += G.w * k * (0.96 + r() * 0.08) + (r() - 0.4) * 0.5;
+      const w = Math.max(rn.width, rd.width) * k, W = w + 1.8;
+      const ny = barY - 1.2 - BASE_Y * k, dy = barY + 1.0 - (rd.top < 99 ? rd.top : 1) * k;
+      gN.setAttribute("transform", `translate(${(x + 0.9 + (w - rn.width * k) / 2).toFixed(2)} ${ny.toFixed(2)}) scale(${k})`);
+      gD.setAttribute("transform", `translate(${(x + 0.9 + (w - rd.width * k) / 2).toFixed(2)} ${dy.toFixed(2)}) scale(${k})`);
+      const bar = el("path", { d: `M${(x + 0.3).toFixed(2)} ${barY}L${(x + W - 0.3).toFixed(2)} ${barY}`, class: "c-" + t.color + " bar" }, g);
+      items.push(...rn.items, { type: "path", node: bar, sp: 0.6 }, ...rd.items, { type: "gap", dur: 30 });
+      lift(ny + (rn.top < 99 ? rn.top : 1) * k); drop(dy + (rd.bottom > -99 ? rd.bottom : BASE_Y) * k);
+      x += W + 0.6; prevCh = "x";
+    } else if (t.ch === " ") { x += 3.3; items.push({ type: "gap", dur: 35 }); prevCh = " "; continue; }
+    else if (t.ch === "~") { x += 11; continue; }
+    else if (t.ch === "√") {
+      const small = t.sup || t.sub, k = small ? 0.68 : 1;
+      const p = el("path", { class: "c-" + t.color + " rad" }, g);
+      rads.push({ x, k, node: p, top: 99, sub: t.sub, sup: t.sup });
+      items.push({ type: "path", node: p, sp: 0.55 });
+      x += 7.0 * k;
     } else {
-      const size = small ? 9 : HAND, w = measure(t.ch, size);
-      const ty = (t.sup ? 5.6 : t.sub ? 12.6 : 10.2) + base(x) + (r() - 0.5) * 0.5;
-      const tx = el("text", { class: "c-" + t.color, x: x.toFixed(2), y: ty.toFixed(2), "font-size": size, transform: `rotate(${((r() - 0.5) * 5).toFixed(1)} ${(x + w / 2).toFixed(2)} 6)` }, g);
-      tx.textContent = t.ch;
-      items.push({ type: "text", node: tx, step: 70 + r() * 50 });
-      x += w + 0.3 + (r() - 0.5) * 0.5;
+      const small = t.sup || t.sub, ch = t.ch === "-" ? "−" : t.ch, kind = kindOf(ch);
+      const size = (kind === "kr" ? HAND : MATHS) * (small ? 0.68 : 1);
+      const ty = t.sup ? 5.4 : t.sub ? 13.2 : BASE_Y;
+      // 관계 기호(=, < …)·두 수 사이 +, − 앞뒤에 빈칸이 없으면 조금 띄움 (문제집처럼). 맨 앞·괄호 뒤 − 는 부호라 안 띄움
+      const bin = !small && "+−×÷±".includes(ch) && prevCh !== "" && prevCh !== " " && !"([{,=<>≤≥≠→⇒⇔:".includes(prevCh);
+      const rel = REL.has(ch) && !small, gap = rel ? 2.6 : bin ? 2.2 : 0;
+      if (gap && prevCh !== " " && prevCh !== "") x += gap;
+      // 기울인 글자 다음 바른 글자: 살짝 띄워 겹침 방지
+      if (kind !== "mi" && prevCh && kindOf(prevCh) === "mi" && !small) x += 0.5;
+      const w = measure(ch, size, kind);
+      const tx = el("text", { class: "c-" + t.color + " " + kind, x: x.toFixed(2), y: ty.toFixed(2), "font-size": size.toFixed(2) }, g);
+      tx.textContent = ch;
+      items.push({ type: "text", node: tx, step: kind === "kr" ? 55 : 45 });
+      lift(ty - size * (kind === "kr" ? 0.84 : ch === "(" || ch === ")" || ch === "|" ? 0.8 : 0.68));
+      drop(ty + size * (kind === "kr" ? 0.14 : /[()|gjpqyfβγ,;]/.test(ch) ? 0.25 : 0.05));
+      x += w + (kind === "kr" ? 0.25 : 0.1);
+      if (gap && !nextSp) x += gap;
+      prevCh = ch;
     }
-    if (t.radEnd && radX !== null) {
-      const y0 = base(radX) + 0.05, y1 = base(x) + 0.05;
-      const p = el("path", { d: `M${radX.toFixed(2)} ${y0.toFixed(2)}L${(x + 0.3).toFixed(2)} ${y1.toFixed(2)}`, class: "c-" + t.color }, g);
-      items.push({ type: "path", node: p, sp: 0.8 }); radX = null;
+    // 루트 닫기: 기호 + 윗선을 한 획으로 (안에 든 글자보다 조금 위)
+    for (let n = t.radEnd || 0; n > 0 && rads.length; n--) {
+      const R = rads.pop(), k = R.k, oy = Math.min(R.top - 1.1, (R.sup ? 0 : R.sub ? 7 : 0.2)), bot = (R.sup ? 6.2 : R.sub ? 14 : BASE_Y + 1.1);
+      const ax = R.x, end = x + 0.4;
+      R.node.setAttribute("d", `M${(ax + 0.2 * k).toFixed(2)} ${(bot - 4.3 * k).toFixed(2)}L${(ax + 1.5 * k).toFixed(2)} ${(bot - 4.9 * k).toFixed(2)}L${(ax + 3.6 * k).toFixed(2)} ${bot.toFixed(2)}L${(ax + 6.4 * k).toFixed(2)} ${oy.toFixed(2)}L${end.toFixed(2)} ${oy.toFixed(2)}`);
+      lift(oy - 0.6); drop(bot + 0.5);
+      x += 0.6;
     }
   }
-  return { g, width: x, items };
+  // 닫히지 않은 루트(√ 뒤에 아무것도 없음)는 기호만
+  rads.forEach(R => R.node.setAttribute("d", `M${(R.x + 0.2).toFixed(2)} ${(BASE_Y - 3.2).toFixed(2)}L${(R.x + 1.5).toFixed(2)} ${(BASE_Y - 3.8).toFixed(2)}L${(R.x + 3.6).toFixed(2)} ${(BASE_Y + 1.1).toFixed(2)}L${(R.x + 6.4).toFixed(2)} 0.2`));
+  return { g, width: x, items, top, bottom };
 }
 function renderLine(str, seed = "l") {
   const tall = /\{[^{}]*\/\//.test(str);
   const svg = el("svg", { class: "hw" + (tall ? " tall" : ""), role: "img", "aria-label": plain(str) });
   const run = buildRun(svg, str, seed);
-  const w = Math.max(run.width + 2, 4), y0 = tall ? -3.6 : -2, hh = tall ? 19.6 : 15.5;
-  svg.setAttribute("viewBox", `-1 ${y0} ${w.toFixed(2)} ${hh}`);
-  svg.style.aspectRatio = `${w.toFixed(2)} / ${hh}`;
+  // 위로 가장 높이 올라간 곳(루트 윗선·분자)까지 칸 안에 들도록: 아래 끝은 그대로 두고 위만 늘림
+  const bottom = Math.max(tall ? 16 : 13.5, run.bottom + 0.4), y0 = Math.min(tall ? -3.6 : -2, run.top - 1.2), hh = bottom - y0;
+  const w = Math.max(run.width + 2, 4);
+  svg.setAttribute("viewBox", `-1 ${y0.toFixed(2)} ${w.toFixed(2)} ${hh.toFixed(2)}`);
+  svg.style.aspectRatio = `${w.toFixed(2)} / ${hh.toFixed(2)}`;
+  if (hh > (tall ? 19.6 : 15.5) + 0.01) svg.style.height = `calc(var(--lh) * ${(hh / 15.5).toFixed(3)})`;
   return { svg, items: run.items };
 }
 let ACTIVE = [];
@@ -388,7 +372,7 @@ async function listPage(only) {
   app.append(h("header", {},
     h("div", { class: "eyebrow" }, "고1 2학기 기말 · 공통수학2 (명제 ~ 유리·무리함수)"),
     h("div", { class: "top-row" }, h("h1", {}, "손풀이 수학 문제"), h("a", { class: "btn small ghost admin-btn", href: "#admin" }, "관리자")),
-    h("p", { class: "lede" }, `${S.length}개 묶음 · ${all.length}문제 · 맞힌 문제 ${done}개. 문제를 고르면 먼저 직접 풀고, 막히면 손글씨 풀이를 한 단계씩 볼 수 있어요.`)));
+    h("p", { class: "lede" }, `${S.length}개 묶음 · ${all.length}문제 · 맞힌 문제 ${done}개. 문제를 고르면 먼저 직접 풀고, 막히면 풀이를 한 단계씩 볼 수 있어요.`)));
   const open = only || store.get("lastSet", null);
   for (const g of [...new Set(S.map(s => s.g))]) {
     const sec = h("section", { class: "card unit" }, h("h2", {}, g));
@@ -470,7 +454,7 @@ async function problemPage(key) {
   // 손글씨 폭을 정확히 재려면 쓰는 한글 글자를 먼저 받아 둠 (구글 폰트가 필요한 조각만 받음)
   const used = JSON.stringify(P) + ids.map(id => JSON.stringify(C[id])).join("") + (P.tips || []).map(t => JSON.stringify(T[t] || "")).join("");
   const chars = [...new Set(used.match(/[가-힣]/g) || [])].join("");
-  try { await Promise.race([document.fonts.load(`${HAND}px "Gamja Flower"`, chars), new Promise(r => setTimeout(r, 3000))]); } catch (e) {}
+  try { await Promise.race([Promise.all([document.fonts.load(`500 ${HAND}px "Noto Serif KR"`, chars || "가"), document.fonts.load(`${MATHS}px "STIX Two Text"`, "0123456789+=()"), document.fonts.load(`italic ${MATHS}px "STIX Two Text"`, "abcxyz")]), new Promise(r => setTimeout(r, 3000))]); MCACHE.clear(); } catch (e) {}
   // 풀이 보기가 기본: 글꼴을 받은 뒤 1단계를 씀 (처음엔 화면을 내리지 않음)
   if (KEY === key && !arts.length) startAt(0, { quiet: true });
 }
@@ -591,35 +575,6 @@ function tipsBlock(seed) {
   const items = [];
   tips.forEach((t, k) => { const c = tipCard(t, seed + k); block.append(c.card); items.push(...c.items, { type: "gap", dur: 150 }); });
   return { block, items };
-}
-// 문제 전용 변형 퀴즈: 보통 → (맞히면) 쉬움/어려움 이어서
-function variantQuizzes(parent) {
-  const qz = (P.qz || []).slice().sort((a, b) => Math.abs(a.lv - 2) - Math.abs(b.lv - 2));
-  if (!qz.length) return;
-  const wrap = h("div", { class: "block" }, h("div", { class: "label" }, "이 문제 변형 퀴즈"));
-  parent.append(wrap);
-  let k = 0;
-  const next = () => {
-    if (k >= qz.length) { wrap.append(h("p", { class: "feedback ok" }, "변형 퀴즈를 모두 풀었어요!")); return; }
-    const Q = qz[k++];
-    const box = h("div", { class: "block" }, h("div", { class: "label" }, `변형 ${k} · ${["", "쉬움", "보통", "어려움"][Q.lv] || ""}`));
-    const ql = h("div", { class: "lines" }), opts = h("div", { class: "opts" }), fb = h("p", { class: "feedback", "aria-live": "polite" });
-    const timer = quizTimer();
-    box.append(ql, opts, fb, timer.node); wrap.append(box);
-    Q.q.forEach((ln, j) => ql.append(renderLine(ln, `vq${P.n}${k}${j}`).svg));
-    let tries = 0;
-    shuffle(Q.o.map((_, i) => i)).forEach(i => {
-      const b = h("button", { type: "button", class: "opt", "aria-label": "보기: " + plain(Q.o[i]) }); b.append(renderLine(Q.o[i], `vo${P.n}${k}${i}`).svg);
-      b.addEventListener("click", () => {
-        tries++;
-        if (i === Q.a) { timer.stop(tries === 1 ? "first" : "retry"); b.classList.add("right"); opts.querySelectorAll("button").forEach(x => x.disabled = true); fb.className = "feedback ok"; fb.textContent = tries === 1 ? "정답이에요!" : "정답이에요! 이번엔 한 번에 맞혀 봐요."; if (k < qz.length) box.append(h("button", { type: "button", class: "btn small", onclick: e => { e.currentTarget.remove(); next(); } }, "다음 변형 문제")); else next(); }
-        else { b.classList.add("wrong"); b.disabled = true; fb.className = "feedback no"; fb.textContent = "다시 생각해 보세요. " + Q.h; }
-      });
-      opts.append(b);
-    });
-    fitOpts(opts);
-  };
-  next();
 }
 // ---------- 개념 설명 탭: 이 문제에 필요한 개념을 선생님 설명처럼 (concepts.json 의 d: 소제목별 손글씨 + 그림) ----------
 // 개념마다 접힌 카드. 펼치면 그때 손글씨로 써 줌(한 번 쓴 카드는 그대로 둠). 탭을 처음 열면 첫 개념이 펼쳐짐
@@ -782,16 +737,18 @@ function openVariant(onSave) {
   const dr = h("div", { class: "drawer var-drawer", role: "dialog", "aria-modal": "true", "aria-label": `${P.n}번 변형문제` }, h("div", { class: "drawer-head" }, h("h2", {}, `${P.n}번 변형문제`), x));
   dr.append(h("div", { class: "var-body" }, ...statementNodes(V, "vfig" + P.n)));
   const res = h("div", { class: "var-res", "aria-live": "polite" });
+  const timer = quizTimer(); timer.node.classList.add("var-t");   // 걸린 시간: 팝업을 연 때부터, 맞히거나 정답을 보면 멈춤
   const showAns = () => {
     const txt = A.type === "pick" ? A.value.join(", ") : A.type === "num" ? A.value : null;
     res.innerHTML = "";
     res.append(h("div", { class: "showans statement", html: "정답: " + (txt !== null ? esc(txt) : tex(A.show)) }), h("p", { class: "note" }, "풀이는 원래 문제의 '풀이 보기'를 참고해 다시 풀어 봐요."));
+    timer.stop("fail");
     save({ shown: true });
   };
   let tries = 0;
   const judge = ok => {
     tries++; res.innerHTML = "";
-    if (ok) { res.append(h("p", { class: "var-ok" }, tries === 1 ? "정답이에요! 한 번에 맞혔어요 🎉" : "정답이에요! 🎉")); save({ ok: true }); return; }
+    if (ok) { timer.stop(tries === 1 ? "first" : "retry"); res.append(h("p", { class: "var-ok" }, tries === 1 ? "정답이에요! 한 번에 맞혔어요 🎉" : "정답이에요! 🎉")); save({ ok: true }); return; }
     res.append(h("p", { class: "var-no" }, "아쉬워요. 다시 생각해 봐요."), h("button", { type: "button", class: "btn small", onclick: showAns }, "정답 보기"));
     if (!(store.get(key, null) || {}).ok) save({ ok: false });   // 한 번 맞힌 기록은 유지
   };
@@ -823,7 +780,7 @@ function openVariant(onSave) {
   } else {
     area.append(h("button", { type: "button", class: "btn primary", onclick: showAns }, "정답 확인하기"));
   }
-  dr.append(area, res);
+  dr.append(area, res, timer.node);
   ov.append(dr); document.body.append(ov);
   document.addEventListener("keydown", onKey);
   window.addEventListener("hashchange", close, { once: true });   // 다른 문제로 가면 닫힘
@@ -857,11 +814,10 @@ function rightResult() {
   afterSolved(block);
   return block;
 }
-// 맞힌 뒤: 쉽게 푸는 팁 + 변형 퀴즈
+// 맞힌 뒤: 쉽게 푸는 팁 (변형 문제는 문제 아래 '변형문제 풀기'로 충분해서 여기서는 내지 않음)
 function afterSolved(parent) {
   const tb = tipsBlock("ok" + P.n);
   if (tb) { parent.append(tb.block); setTimeout(() => play(tb.items), 300); }
-  variantQuizzes(parent);
 }
 // opt.result: 결과를 보여 줄 곳(없으면 아래 공용 칸), opt.onResult(ok): 채점 결과 알림, opt.compact: 안내 문구 줄이기
 function buildAnswer(pane, opt = {}) {
@@ -1192,7 +1148,7 @@ function curlAway(snap, dir) {
   setTimeout(done, 1100);   // 애니메이션이 멈춘 화면에서도 덮개가 남지 않게
 }
 function stepCard(tag, title) {
-  const art = h("article", { class: "card sheet", html: `<div class="step-head"><div><div class="step-tag"></div><div class="step-title"></div></div><button class="btn small" type="button" data-replay>다시 쓰기</button></div><div class="lines main" title="누르면 바로 끝까지 보여요"></div><div class="hint-tap">손글씨를 누르면 바로 끝까지 보여요</div><div class="extra"></div><div class="actions step-actions"></div>` });
+  const art = h("article", { class: "card sheet", html: `<div class="step-head"><div><div class="step-tag"></div><div class="step-title"></div></div><button class="btn small" type="button" data-replay>다시 쓰기</button></div><div class="lines main" title="누르면 바로 끝까지 보여요"></div><div class="hint-tap">풀이를 누르면 바로 끝까지 보여요</div><div class="extra"></div><div class="actions step-actions"></div>` });
   $(".step-tag", art).textContent = tag; $(".step-title", art).textContent = handText(title);
   flow.append(art); return art;
 }
@@ -1214,7 +1170,7 @@ function pickQuiz(i, dir) {
   const rt = runtime[i], free = rt.pool.filter(q => !rt.used.has(q.key)), last = rt.lastQuiz;
   if (!free.length) return null;
   const at = r => free.filter(q => q.rank === r)[0];
-  if (!last) return at(2) || at(3) || at(1) || free.slice().sort((a, b) => b.rank - a.rank)[0];
+  if (!last) return at(2) || at(1) || at(3) || free.slice().sort((a, b) => b.rank - a.rank)[0];
   const L = last.rank;
   const up = free.filter(q => q.rank > L).sort((a, b) => a.rank - b.rank)[0];
   const down = free.filter(q => q.rank < L).sort((a, b) => b.rank - a.rank)[0];
@@ -1224,7 +1180,7 @@ function pickQuiz(i, dir) {
 // 퀴즈를 끝낸 결과에 따라 다음 퀴즈 버튼: 한 번에 맞힘 → 더 어렵게, 다시 해서 맞힘 → 비슷하게, 정답 보기 → 더 쉽게
 function nextQuizButton(i) {
   const rt = runtime[i];
-  if (!rt.lastQuiz) return pickQuiz(i, 0) ? ["미니퀴즈로 확인하기", 0] : null;
+  if (!rt.lastQuiz) return rt.pool.some(q => q.own) && pickQuiz(i, 0) ? ["미니퀴즈로 확인하기", 0] : null;
   const dir = rt.lastResult === "first" ? 1 : rt.lastResult === "retry" ? 0 : -1;
   const q = pickQuiz(i, dir); if (!q) return null;
   const label = dir > 0 ? "한 문제 더 · 조금 어렵게" : dir < 0 ? "더 쉬운 문제로 다시" : "비슷한 문제 한 번 더";
@@ -1258,11 +1214,27 @@ function finishStep(art, i) {
 const SUP = { "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "C": "ᶜ", "c": "ᶜ", "n": "ⁿ", "x": "ˣ", "-": "⁻", "+": "⁺" };
 const sup = t => [...t].every(ch => SUP[ch]) ? [...t].map(ch => SUP[ch]).join("") : "^(" + t + ")";
 const handText = s => plain(s).replace(/\^\(([^()]*)\)/g, (_, t) => sup(t)).replace(/\^(\w)/g, (_, t) => sup(t)).replace(/_(\w)/g, "$1").replace(/\s+/g, " ").trim();
-function openPicker(art, i) {
-  const old = $(".block.picker", art); if (old) { scrollTo(old); return; }
+// 잘 모르겠어요(1번째) → 이 단계를 더 자세히 풀어 쓴 풀이(d1, 그림 포함)를 먼저 써 주고,
+// 또 모르겠어요(2번째) → 다른 방법(수형도·표·그림·작은 숫자 예)으로 다시 설명(d2). 그 아래에 줄 고르기 등
+async function openPicker(art, i) {
+  const old = $(".block.picker", art); if (old) old.remove();
+  const S = P.steps[i], st = state.steps[i], rt = runtime[i];
+  st.dunno = (st.dunno || 0) + 1; updateToc();
+  const deep = st.dunno === 1 ? S.d1 : st.dunno === 2 ? S.d2 : null;
+  if (deep) {
+    rt.busy = true; renderActions(art, i);
+    const block = addBlock(art, st.dunno === 1 ? "자세한 풀이" : "다른 방법으로 다시 설명", "deep");
+    const items = writeLines(linesBox(block), deep.l, `dp${P.n}-${i}-${st.dunno}-`);
+    if (deep.g) { const f = figureNode(deep.g, `dpg${P.n}-${i}-${st.dunno}`, true); block.append(f.node); items.push({ type: "gap", dur: 200 }, ...f.items); }
+    scrollTo(block); await play(items);
+    rt.busy = false;
+  }
+  renderActions(art, i);
+  buildPicker(art, i, !!deep);
+}
+function buildPicker(art, i, afterDeep) {
   const S = P.steps[i], st = state.steps[i], L = levelsOf(i);
-  st.dunno = (st.dunno || 0) + 1; updateToc(); renderActions(art, i);
-  const block = addBlock(art, st.dunno > 1 ? "또 모르겠어요 · 어느 부분이 어려워요?" : "어느 부분이 어려워요?", "picker");
+  const block = addBlock(art, afterDeep ? "그래도 어려운 곳이 있으면 골라요" : st.dunno > 1 ? "또 모르겠어요 · 어느 부분이 어려워요?" : "어느 부분이 어려워요?", "picker");
   const list = h("div", { class: "pick-list" });
   const choose = fn => () => { block.remove(); fn(); };
   (S.l || []).forEach((ln, j) => {
@@ -1278,7 +1250,7 @@ function openPicker(art, i) {
   const ask = h("button", { type: "button", class: can ? "btn small primary" : "btn small", disabled: can ? null : "", onclick: can ? choose(() => { ensureFaq(art, i); const a = $(".ask", art); if (a) { scrollTo(a); const t = $("textarea", a); if (t) t.focus({ preventScroll: true }); } }) : null }, "선생님께 질문하기");
   const askNote = h("p", { class: "note" }, can ? (AI.on ? "질문을 남기면 바로 답해 줘요." : "자주 묻는 질문을 보고, 없으면 질문을 남겨요.") : "설명을 보고도 모르겠으면 '또 모르겠어요'를 눌러요. 그때 질문할 수 있어요.");
   block.append(h("p", { class: "note" }, "모르는 줄을 누르면 그 줄만 다시 설명해 줘요."), list, more, h("div", { class: "ask-gate" }, ask, askNote));
-  scrollTo(block);
+  if (!afterDeep) scrollTo(block);
 }
 async function explainLine(art, i, j) {
   const S = P.steps[i], st = state.steps[i], rt = runtime[i], line = S.l[j];
@@ -1461,8 +1433,7 @@ function renderFinal() {
   const weak = new Set();
   state.steps.forEach((s, i) => { if (s.helpLevel || s.dunno || (s.lineHelp || []).length || s.faqViewed.length || s.quizzes.some(q => q.firstTry === false)) (P.steps[i].c || []).forEach(c => weak.add(c)); });
   const log = store.get("log", []); log.push({ problem: KEY, at: new Date().toISOString(), startStep: state.startStep, weak: [...weak], steps: state.steps.map(s => ({ h: s.helpLevel, d: s.dunno, q: s.quizzes.length, f: s.faqViewed.length })) }); store.set("log", log.slice(-200));
-  const ex = $(".extra", art);
-  variantQuizzes(ex);   // 마무리에서 꿀팁은 따로 보여주지 않음 (단계 안 💡 버튼·질문 답에서만)
+  // 마무리에서는 꿀팁·변형 퀴즈를 따로 보여 주지 않음 (변형문제는 문제 아래 '변형문제 풀기'로)
   const A = $(".step-actions", art);
   const k = I.findIndex(p => p.k === KEY), next = I[k + 1];
   if (next) A.append(h("a", { class: "btn primary", href: `#${next.k}` }, `다음 문제 ${next.n}번 →`));

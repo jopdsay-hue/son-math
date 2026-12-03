@@ -3,9 +3,10 @@
   --ink:#1c2540; --muted:#66708a; --red:#cf3f37; --blue:#2860c4; --green:#1f8456;
   --accent:#2860c4; --accent-ink:#ffffff; --accent-soft:#e4ecfb; --red-soft:#fbe9e7; --green-soft:#e3f3ea;
   --f-body:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
-  --f-hand:"Gamja Flower","Nanum Pen Script",cursive;
+  --f-hand:"Noto Serif KR","Nanum Myeongjo","AppleMyungjo",Batang,serif;
+  --f-kr:"Noto Serif KR","Nanum Myeongjo","AppleMyungjo",Batang,serif;
   --f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
-  --f-math:"Times New Roman","Cambria Math",Georgia,serif;
+  --f-math:"STIX Two Text","Times New Roman","Cambria Math",Georgia,serif;
   --lh:34px;
   color-scheme:light;
 }
@@ -39,7 +40,7 @@ h2{font-size:17px;margin:0}
 .label{font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--muted)}
 .note{font-size:13px;color:var(--muted);margin:0}
 /* 활자 수식 */
-.statement{font-size:16.5px;margin:0;line-height:1.95;word-break:keep-all;overflow-wrap:anywhere}
+.statement{font-family:var(--f-kr);font-size:16.5px;margin:0;line-height:1.95;word-break:keep-all;overflow-wrap:anywhere}
 .mx{font-family:var(--f-math);font-size:1.08em;white-space:nowrap}
 .mx i{font-style:italic}
 .mx .rm{font-style:normal}
@@ -54,7 +55,7 @@ h2{font-size:17px;margin:0}
 .cases>.brace{font-size:2.1em;line-height:1;transform:scaleX(.7);display:flex;align-items:center}
 .cases>.rows{display:inline-grid;grid-template-columns:auto auto;column-gap:14px;row-gap:2px;align-items:center}
 .mx sup,.mx sub{font-size:.72em}
-.mx .tx{font-family:var(--f-body);font-style:normal;font-size:.92em}
+.mx .tx{font-family:var(--f-kr);font-style:normal;font-size:.92em}
 .box{border:1px solid var(--line);border-radius:8px;padding:10px 14px;background:var(--bg);display:flex;flex-direction:column;gap:4px}
 .box .bt{font-size:13px;font-weight:700;color:var(--muted);text-align:center}
 .box p{margin:0;line-height:1.9}
@@ -101,7 +102,10 @@ details.set .label{margin:8px 0 6px}
 svg.hw{display:block;height:var(--lh);width:auto;flex:none;color:var(--ink);overflow:visible}
 svg.hw.tall{height:calc(var(--lh) * 1.26)}
 .hw path{fill:none;stroke:currentColor;stroke-width:1;stroke-linecap:round;stroke-linejoin:round}
-.hw text{fill:currentColor;stroke:none;font-family:var(--f-hand)}
+.hw text{fill:currentColor;stroke:none;font-family:var(--f-math)}
+.hw text.kr{font-family:var(--f-kr);font-weight:500}
+.hw text.mi{font-style:italic}
+.hw path.rad,.hw path.bar{stroke-width:.8;stroke-linecap:butt;stroke-linejoin:miter}
 .c-k{color:var(--ink)} .c-r{color:var(--red)} .c-b{color:var(--blue)} .c-g{color:var(--green)} .c-m{color:var(--muted)}
 .graph-wrap{align-self:center;width:100%;max-width:440px;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:6px;margin-top:6px}
 svg.graph{width:100%;height:auto;display:block}
