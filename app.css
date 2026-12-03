@@ -6,7 +6,7 @@
   --f-hand:"Noto Serif KR","Nanum Myeongjo","AppleMyungjo",Batang,serif;
   --f-kr:"Noto Serif KR","Nanum Myeongjo","AppleMyungjo",Batang,serif;
   --f-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
-  --f-math:"STIX Two Text","Times New Roman","Cambria Math",Georgia,serif;
+  --f-math:"STIX Two Text","Times New Roman","Cambria Math","Noto Serif KR",Georgia,serif;
   --lh:34px;
   color-scheme:light;
 }
@@ -106,6 +106,7 @@ svg.hw.tall{height:calc(var(--lh) * 1.26)}
 .hw text.kr{font-family:var(--f-kr);font-weight:500}
 .hw text.mi{font-style:italic}
 .hw path.rad,.hw path.bar{stroke-width:.8;stroke-linecap:butt;stroke-linejoin:miter}
+.hw path.chk{stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round}
 .c-k{color:var(--ink)} .c-r{color:var(--red)} .c-b{color:var(--blue)} .c-g{color:var(--green)} .c-m{color:var(--muted)}
 .graph-wrap{align-self:center;width:100%;max-width:440px;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:6px;margin-top:6px}
 svg.graph{width:100%;height:auto;display:block}

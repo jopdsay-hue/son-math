@@ -98,7 +98,7 @@ const HAND = 13.2;                       // 한글 크기
 const MATHS = 14.6;                      // 수식 글자 크기 (STIX 는 같은 크기에서 한글보다 작아 보여서 조금 크게)
 const BASE_Y = 10.2;
 const F_KR = '"Noto Serif KR", "Nanum Myeongjo", "AppleMyungjo", Batang, serif';
-const F_MATH = '"STIX Two Text", "Times New Roman", "Cambria Math", serif';
+const F_MATH = '"STIX Two Text", "Times New Roman", "Cambria Math", "Noto Serif KR", serif';
 const mctx = document.createElement("canvas").getContext("2d");
 const MCACHE = new Map();
 const measure = (ch, size, kind) => {
@@ -107,7 +107,7 @@ const measure = (ch, size, kind) => {
   const w = mctx.measureText(ch).width; MCACHE.set(key, w); return w;
 };
 // 글자 종류: 영문 = 기울인 수식체, 숫자·기호 = 바른 수식체, 그 밖(한글 등) = 명조
-const MATHCH = /[0-9()[\]+\-−=<>≤≥≠≈×÷·,.:;|!'/%∞°π∈∉⊂⊆⊃∩∪∅→←↔⇒⇐⇔∼~^αβγθ△∠⊥∥±]/;
+const MATHCH = /[0-9()[\]+\-−=<>≤≥≠≈×÷·,.:;|!'/%∞°π∈∉⊂⊆⊃∩∪∅→←↔⇒⇐⇔∼~^αβγθ△∠⊥∥±√□]/;
 const kindOf = ch => /[a-zA-Z]/.test(ch) ? "mi" : MATHCH.test(ch) ? "mn" : "kr";
 const REL = new Set(["=", "<", ">", "≤", "≥", "≠", "≈", "→", "⇒", "⇔", "∈", "∉", "⊂", "⊆", "⊃"]);
 function el(tag, attrs = {}, parent) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
@@ -143,7 +143,13 @@ function parse(str, base = "k") {
     if (c === "√") {
       let body, j = i + 1;
       if (str[j] === "(") { const e = matchParen(str, j); body = str.slice(j + 1, e); i = e + 1; }
-      else { let e = j; while (e < str.length && /[0-9a-z]/.test(str[e])) e++; body = str.slice(j, e); i = e; }
+      else if (str[j] === "|" && str.indexOf("|", j + 1) > j) { const e = str.indexOf("|", j + 1); body = str.slice(j, e + 1); i = e + 1; }   // √|x|
+      else { let e = j; while (e < str.length && /[0-9a-zA-Z□]/.test(str[e])) e++; body = str.slice(j, e); i = e; }
+      if (!body) {
+        // 뒤에 아무것도 없으면(줄 끝) 확인 표시 ✓, 낱말처럼 쓴 √('√ 안이 …')는 루트 기호 글자 그대로
+        out.push(/^[\s}]*$/.test(str.slice(i)) ? { ch: "✓", check: true, color: color() } : { ch: "√", solo: true, color: color() });
+        continue;
+      }
       const inner = parse(body, color());
       out.push({ ch: "√", color: color() });
       if (inner.length) inner[inner.length - 1].radEnd = (inner[inner.length - 1].radEnd || 0) + 1;
@@ -179,7 +185,11 @@ function buildRun(parent, str, seed) {
       x += W + 0.6; prevCh = "x";
     } else if (t.ch === " ") { x += 3.3; items.push({ type: "gap", dur: 35 }); prevCh = " "; continue; }
     else if (t.ch === "~") { x += 11; continue; }
-    else if (t.ch === "√") {
+    else if (t.check || t.ch === "✓" || t.ch === "✔") {
+      // 확인 표시: 짧게 내려갔다 길게 올라가는 체크 획
+      const p = el("path", { class: "c-" + t.color + " rad chk", d: `M${(x + 0.8).toFixed(2)} 6.2L${(x + 3).toFixed(2)} 9.8L${(x + 7.6).toFixed(2)} 1.6` }, g);
+      items.push({ type: "path", node: p, sp: 0.6 }); lift(1); x += 8.6; prevCh = "x";
+    } else if (t.ch === "√" && !t.solo) {
       const small = t.sup || t.sub, k = small ? 0.68 : 1;
       const p = el("path", { class: "c-" + t.color + " rad" }, g);
       rads.push({ x, k, node: p, top: 99, sub: t.sub, sup: t.sup });
@@ -199,8 +209,8 @@ function buildRun(parent, str, seed) {
       const tx = el("text", { class: "c-" + t.color + " " + kind, x: x.toFixed(2), y: ty.toFixed(2), "font-size": size.toFixed(2) }, g);
       tx.textContent = ch;
       items.push({ type: "text", node: tx, step: kind === "kr" ? 55 : 45 });
-      lift(ty - size * (kind === "kr" ? 0.84 : ch === "(" || ch === ")" || ch === "|" ? 0.8 : 0.68));
-      drop(ty + size * (kind === "kr" ? 0.14 : /[()|gjpqyfβγ,;]/.test(ch) ? 0.25 : 0.05));
+      lift(ty - size * (kind === "kr" ? 0.84 : ch === "√" ? 0.95 : ch === "(" || ch === ")" || ch === "|" ? 0.8 : 0.68));
+      drop(ty + size * (kind === "kr" ? 0.14 : /[()|gjpqyfβγ,;/√]/.test(ch) ? 0.25 : 0.05));
       x += w + (kind === "kr" ? 0.25 : 0.1);
       if (gap && !nextSp) x += gap;
       prevCh = ch;
