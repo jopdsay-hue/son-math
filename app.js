@@ -35,7 +35,7 @@ function h(tag, attrs = {}, ...kids) {
 /* =========================== 활자 수식 (작은 LaTeX) =========================== */
 const SYM = { le: "≤", ge: "≥", ne: "≠", leq: "≤", geq: "≥", neq: "≠", lt: "<", gt: ">", to: "→", rightarrow: "→", Rightarrow: "⇒", Leftrightarrow: "⇔",
   in: "∈", notin: "∉", subset: "⊂", subseteq: "⊆", supset: "⊃", sim: "∼", cap: "∩", cup: "∪", emptyset: "∅", times: "×", circ: "∘",
-  cdots: "⋯", ldots: "…", pm: "±", angle: "∠", pi: "π", div: "÷", cdot: "·", quad: " ", alpha: "α", beta: "β", theta: "θ", gamma: "γ", delta: "δ" };
+  cdots: "⋯", ldots: "…", pm: "±", angle: "∠", pi: "π", div: "÷", cdot: "·", quad: " ", alpha: "α", beta: "β", theta: "θ", gamma: "γ", delta: "δ", triangle: "△", approx: "≈", therefore: "∴", because: "∵", infty: "∞", perp: "⊥", parallel: "∥", ldots: "…", dots: "…", neg: "∼", varnothing: "∅", leftarrow: "←", Leftarrow: "⇐", geqq: "≥", leqq: "≤", circ: "∘" };
 const PAD = new Set(["≤", "≥", "≠", "<", ">", "→", "⇒", "⇔", "∈", "∉", "⊂", "⊆", "⊃", "=", "×"]);
 function matchBrace(s, i) { let d = 0; for (let j = i; j < s.length; j++) { if (s[j] === "\\") { j++; continue; } if (s[j] === "{") d++; else if (s[j] === "}" && --d === 0) return j; } return s.length; }
 function splitTop(s, sep) {
@@ -234,7 +234,7 @@ function renderLine(str, seed = "l") {
   const run = buildRun(svg, str, seed);
   // 위로 가장 높이 올라간 곳(루트 윗선·분자)까지 칸 안에 들도록: 아래 끝은 그대로 두고 위만 늘림
   const bottom = Math.max(tall ? 16 : 13.5, run.bottom + 0.4), y0 = Math.min(tall ? -3.6 : -2, run.top - 1.2), hh = bottom - y0;
-  const w = Math.max(run.width + 2, 4);
+  const w = Math.max(run.width + 2, 4);   // 끝 글자가 기울어져 조금 삐져나와도 svg.hw 는 overflow:visible 이라 보임
   svg.setAttribute("viewBox", `-1 ${y0.toFixed(2)} ${w.toFixed(2)} ${hh.toFixed(2)}`);
   svg.style.aspectRatio = `${w.toFixed(2)} / ${hh.toFixed(2)}`;
   if (hh > (tall ? 19.6 : 15.5) + 0.01) svg.style.height = `calc(var(--lh) * ${(hh / 15.5).toFixed(3)})`;
@@ -433,7 +433,6 @@ async function problemPage(key) {
   const bodyNodes = [...card.children].slice(1);   // 문제 본문만 (팝업에 복사해 씀)
   const ids = [...new Set([...P.steps, ...((P.fast && P.fast.steps) || [])].flatMap(s => s.c || []))].filter(id => C[id]);
   colQ.append(card);
-  if (P.var && SET.id === "book") colQ.append(variantCard());
   setupPeek(card, bodyNodes);
   // 문제 아래 큰 탭 3개: 풀이 보기(기본) | 직접 풀기 | 개념 설명. 탭을 오가도 각 탭 화면은 그대로 남아 있음
   const tabs = h("div", { class: "seg main-tabs", role: "tablist", "aria-label": "문제 공부 방법" });
@@ -709,11 +708,13 @@ function solveCard() {
 }
 // 문제 본문(q, 상자, q2, 그림) 노드들. 원래 문제와 변형문제가 같이 씀
 function statementNodes(Q, seed) {
-  const out = [h("p", { class: "statement", html: Q === P && P.tk && P.tk.hl ? texMarked(Q.q, P.tk.hl) : tex(Q.q) })];
+  // 선생님 설명(tk.hl)이 있으면 문제 문장·조건 상자·q2 의 그 조각에 밑줄 자리(<mark>)를 만들어 둠
+  const mk = s => Q === P && P.tk && P.tk.hl ? texMarked(s, P.tk.hl) : tex(s);
+  const out = [h("p", { class: "statement", html: mk(Q.q) })];
   if (Q.box) {
     const b = h("div", { class: "box" });
     if (Q.box.title) b.append(h("div", { class: "bt" }, `<${Q.box.title}>`));
-    Q.box.lines.forEach(l => b.append(h("p", { class: "statement", html: tex(l) })));
+    Q.box.lines.forEach(l => b.append(h("p", { class: "statement", html: mk(l) })));
     out.push(b);
   }
   if (Q.q2) {
@@ -721,21 +722,22 @@ function statementNodes(Q, seed) {
     const m2 = /^\s*<(보기|조건)>\s*\n?([\s\S]*)$/.exec(Q.q2);
     if (m2) {
       const b = h("div", { class: "box" }, h("div", { class: "bt" }, `<${m2[1]}>`));
-      m2[2].split("\n").filter(l => l.trim()).forEach(l => b.append(h("p", { class: "statement", html: tex(l) })));
+      m2[2].split("\n").filter(l => l.trim()).forEach(l => b.append(h("p", { class: "statement", html: mk(l) })));
       out.push(b);
-    } else out.push(h("p", { class: "statement", html: tex(Q.q2) }));
+    } else out.push(h("p", { class: "statement", html: mk(Q.q2) }));
   }
   if (Q.fig) out.push(figureNode(Q.fig, seed, false).node);
   return out;
 }
 // 교재 변형문제 (올림포스 기말 변형): 문제와 정답 확인만, 풀이는 없음
-function variantCard() {
+// 풀이 끝의 '변형문제 풀기' 버튼 (푼 기록이 있으면 버튼 글에 표시)
+function variantButton() {
   const key = "var-" + KEY, rec = () => store.get(key, null);
-  const status = h("span", { class: "var-st" });
-  const paint = () => { const r = rec(); status.textContent = r ? (r.ok ? "✔ 맞혔어요" : r.shown ? "정답을 봤어요" : "아직 못 맞혔어요") : ""; status.className = "var-st" + (r && r.ok ? " ok" : ""); };
-  const btn = h("button", { type: "button", class: "btn primary", onclick: () => openVariant(paint) }, "✏️ 변형문제 풀기");
+  const btn = h("button", { type: "button", class: "btn primary var-btn" });
+  const paint = () => { const r = rec(); btn.textContent = "✏️ 변형문제 풀기" + (r ? (r.ok ? " · ✔ 맞힘" : r.shown ? " · 정답 봄" : " · 다시 도전") : ""); };
+  btn.addEventListener("click", () => openVariant(paint));
   paint();
-  return h("section", { class: "card var-card", "aria-label": "변형문제" }, h("div", { class: "label" }, "변형문제 · 비슷한 문제로 실력 확인"), h("div", { class: "ask-row" }, btn, status));
+  return btn;
 }
 function openVariant(onSave) {
   const V = P.var, A = V.answer, key = "var-" + KEY;
@@ -1553,10 +1555,11 @@ function renderFinal() {
   const weak = new Set();
   state.steps.forEach((s, i) => { if (s.helpLevel || s.dunno || (s.lineHelp || []).length || s.faqViewed.length || s.quizzes.some(q => q.firstTry === false)) (P.steps[i].c || []).forEach(c => weak.add(c)); });
   const log = store.get("log", []); log.push({ problem: KEY, at: new Date().toISOString(), startStep: state.startStep, weak: [...weak], steps: state.steps.map(s => ({ h: s.helpLevel, d: s.dunno, q: s.quizzes.length, f: s.faqViewed.length })) }); store.set("log", log.slice(-200));
-  // 마무리에서는 꿀팁·변형 퀴즈를 따로 보여 주지 않음 (변형문제는 문제 아래 '변형문제 풀기'로)
+  // 풀이 끝 버튼: 변형문제 풀기 · 다음 문제 · 목록으로 (변형문제는 여기서만 열림 — 사용자 요청)
   const A = $(".step-actions", art);
   const k = I.findIndex(p => p.k === KEY), next = I[k + 1];
-  if (next) A.append(h("a", { class: "btn primary", href: `#${next.k}` }, `다음 문제 ${next.n}번 →`));
+  if (P.var && SET.id === "book") A.append(variantButton());
+  if (next) A.append(h("a", { class: "btn" + (P.var && SET.id === "book" ? "" : " primary"), href: `#${next.k}` }, `다음 문제 ${next.n}번 →`));
   A.append(h("a", { class: "btn", href: "#" }, "목록으로"));
   A.append(h("button", { type: "button", class: "btn small ghost", onclick: () => startAt(P.steps.length - 1) }, "← 마지막 단계"));
 }
