@@ -436,3 +436,14 @@ mark.hl.flash{animation:hlf 1.6s ease-out}
 .sp.read .n{color:var(--green)}
 @keyframes bubIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion: reduce){.bubble{animation:none}mark.hl.flash{animation:none}}
+
+/* 정답 시간 팝업 */
+.overlay.time-ov{align-items:center;z-index:40}
+.time-pop{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:22px 30px 18px;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:230px;box-shadow:0 12px 40px rgb(0 0 0 / .4);animation:tpIn .25s ease-out}
+.time-pop .tp-emo{font-size:38px;line-height:1.1}
+.time-pop .tp-t{font-size:20px;font-weight:700;color:var(--green)}
+.time-pop .tp-l{font-size:13px;opacity:.75;margin-top:6px}
+.time-pop .tp-n{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums}
+.time-pop .tp-s{font-size:14px;opacity:.85;margin-bottom:10px}
+@keyframes tpIn{from{transform:scale(.85);opacity:0}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.time-pop{animation:none}}

@@ -510,7 +510,7 @@ function solveDone(ok, how) {
   if (!stimer) return;
   solveTries++;
   if (how === "sent") { state.solveSecs = stimer.stop("sent"); return; }
-  if (ok) state.solveSecs = stimer.stop(solveTries === 1 ? "first" : "retry");
+  if (ok && !stimer.node.classList.contains("done")) { state.solveSecs = stimer.stop(solveTries === 1 ? "first" : "retry"); timePopup(state.solveSecs, solveTries); }
 }
 function resetState() {
   stimer = null; solveTries = 0;
@@ -739,6 +739,7 @@ function variantButton() {
   paint();
   return btn;
 }
+const VAR_T0 = {};   // 문제별 변형문제 시작 시각·시도 횟수 (페이지를 새로 열기 전까지)
 function openVariant(onSave) {
   const V = P.var, A = V.answer, key = "var-" + KEY;
   const save = patch => { store.set(key, { ...(store.get(key, null) || {}), ...patch, at: new Date().toISOString() }); onSave(); };
@@ -749,18 +750,19 @@ function openVariant(onSave) {
   const dr = h("div", { class: "drawer var-drawer", role: "dialog", "aria-modal": "true", "aria-label": `${P.n}번 변형문제` }, h("div", { class: "drawer-head" }, h("h2", {}, `${P.n}번 변형문제`), x));
   dr.append(h("div", { class: "var-body" }, ...statementNodes(V, "vfig" + P.n)));
   const res = h("div", { class: "var-res", "aria-live": "polite" });
-  const timer = quizTimer(); timer.node.classList.add("var-t");   // 걸린 시간: 팝업을 연 때부터, 맞히거나 정답을 보면 멈춤
+  if (!VAR_T0[KEY]) VAR_T0[KEY] = { t0: Date.now(), tries: 0 };
+  const VT = VAR_T0[KEY];
+  const timer = quizTimer(VT.t0); timer.node.classList.add("var-t");   // 걸린 시간: 처음 연 때부터(닫았다 열어도 이어짐), 맞히거나 정답을 보면 멈춤
   const showAns = () => {
     const txt = A.type === "pick" ? A.value.join(", ") : A.type === "num" ? A.value : null;
     res.innerHTML = "";
     res.append(h("div", { class: "showans statement", html: "정답: " + (txt !== null ? esc(txt) : tex(A.show)) }), h("p", { class: "note" }, "풀이는 원래 문제의 '풀이 보기'를 참고해 다시 풀어 봐요."));
-    timer.stop("fail");
+    timer.stop("fail"); delete VAR_T0[KEY];
     save({ shown: true });
   };
-  let tries = 0;
   const judge = ok => {
-    tries++; res.innerHTML = "";
-    if (ok) { timer.stop(tries === 1 ? "first" : "retry"); res.append(h("p", { class: "var-ok" }, tries === 1 ? "정답이에요! 한 번에 맞혔어요 🎉" : "정답이에요! 🎉")); save({ ok: true }); return; }
+    const tries = ++VT.tries; res.innerHTML = "";
+    if (ok) { const secs = timer.stop(tries === 1 ? "first" : "retry"); delete VAR_T0[KEY]; timePopup(secs, tries); res.append(h("p", { class: "var-ok" }, tries === 1 ? "정답이에요! 한 번에 맞혔어요 🎉" : "정답이에요! 🎉")); save({ ok: true }); return; }
     res.append(h("p", { class: "var-no" }, "아쉬워요. 다시 생각해 봐요."), h("button", { type: "button", class: "btn small", onclick: showAns }, "정답 보기"));
     if (!(store.get(key, null) || {}).ok) save({ ok: false });   // 한 번 맞힌 기록은 유지
   };
@@ -1515,12 +1517,28 @@ function ensureFaq(art, i) {
   ex.append(box);
 }
 function nextQuiz(art, i, dir) { const q = pickQuiz(i, dir); if (!q) return; runtime[i].used.add(q.key); showQuiz(art, i, q); }
+const fmtSecs = s => s < 60 ? `${s}초` : `${Math.floor(s / 60)}분 ${s % 60}초`;
+// 정답을 맞히면 걸린 시간을 팝업으로 (틀린 동안은 시간이 계속 흐름)
+function timePopup(secs, tries) {
+  const ov = h("div", { class: "overlay time-ov" });
+  const close = () => { ov.remove(); document.removeEventListener("keydown", onKey); };
+  const onKey = e => { if (e.key === "Escape" || e.key === "Enter") { e.preventDefault(); close(); } };
+  const ok = h("button", { type: "button", class: "btn primary", onclick: close }, "확인");
+  ov.append(h("div", { class: "time-pop", role: "dialog", "aria-modal": "true", "aria-label": "정답" },
+    h("div", { class: "tp-emo", "aria-hidden": "true" }, "🎉"),
+    h("div", { class: "tp-t" }, "정답이에요!"),
+    h("div", { class: "tp-l" }, "걸린 시간"),
+    h("div", { class: "tp-n" }, fmtSecs(secs)),
+    h("div", { class: "tp-s" }, tries <= 1 ? "한 번에 맞혔어요" : `${tries}번 만에 맞혔어요`), ok));
+  ov.addEventListener("click", e => { if (e.target === ov) close(); });
+  document.body.append(ov); document.addEventListener("keydown", onKey); ok.focus();
+}
 // 미니퀴즈 아래 타이머: 걸린 시간을 0초부터 재고, 끝나면 멈춰서 결과를 보여 줌
-function quizTimer() {
+function quizTimer(start) {
   const t = h("span", { class: "qt-n" }, "0초");
   const node = h("div", { class: "qtimer", role: "timer", "aria-live": "off" }, h("span", { class: "qt-i", "aria-hidden": "true" }, "⏱"), h("span", { class: "qt-l" }, "걸린 시간"), t);
-  const t0 = Date.now(); let secs = 0, id = null;
-  const fmtS = s => s < 60 ? `${s}초` : `${Math.floor(s / 60)}분 ${s % 60}초`;
+  const t0 = start || Date.now(); let secs = 0, id = null;
+  const fmtS = fmtSecs;
   const tick = () => { secs = Math.floor((Date.now() - t0) / 1000); t.textContent = fmtS(secs); };
   id = setInterval(() => { if (!node.isConnected) { clearInterval(id); return; } tick(); }, 500);
   return {
@@ -1604,8 +1622,8 @@ function renderFinal() {
   // 풀이 끝 버튼: 변형문제 풀기 · 다음 문제 · 목록으로 (변형문제는 여기서만 열림 — 사용자 요청)
   const A = $(".step-actions", art);
   const k = I.findIndex(p => p.k === KEY), next = I[k + 1];
-  if (P.var && SET.id === "book") A.append(variantButton());
-  if (next) A.append(h("a", { class: "btn" + (P.var && SET.id === "book" ? "" : " primary"), href: `#${next.k}` }, `다음 문제 ${next.n}번 →`));
+  if (P.var) A.append(variantButton());
+  if (next) A.append(h("a", { class: "btn" + (P.var ? "" : " primary"), href: `#${next.k}` }, `다음 문제 ${next.n}번 →`));
   A.append(h("a", { class: "btn", href: "#" }, "목록으로"));
   A.append(h("button", { type: "button", class: "btn small ghost", onclick: () => startAt(P.steps.length - 1) }, "← 마지막 단계"));
 }
