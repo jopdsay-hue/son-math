@@ -1159,7 +1159,7 @@ function setupPad(pane) {
     opts.innerHTML = "";
     const t = ST.tool;
     if (t === "eraser") { opts.append(h("p", { class: "pt-hint" }, "지우고 싶은 글씨를 문지르면 그 획이 지워져요.")); return; }
-    if (t === "lasso") { opts.append(h("p", { class: "pt-hint" }, "글씨를 동그랗게 둘러 선택해요. 선택한 것은 끌어서 옮기고, 모서리 ● 를 끌면 크기가 바뀌어요.")); return; }
+    if (t === "lasso") { opts.append(h("p", { class: "pt-hint" }, "글씨를 둘러 그리고 끝을 시작점까지 이어 닫으면 선택돼요. 선택한 것은 끌어서 옮기고, 모서리 ● 를 끌면 크기가 바뀌어요.")); return; }
     const hl = t === "hl", ck = hl ? "hc" : "pc", sk = hl ? "hs" : "ps";
     if (!hl) {
       const g = h("div", { class: "pt-group pt-types", role: "group", "aria-label": "펜 종류" });
@@ -1239,8 +1239,10 @@ function setupPad(pane) {
     // drawSel 이 지우므로 획을 한 번 더 (상자 위에)
     ts.filter(s => s.t === "hl").forEach(s => drawStroke(tctx, s, palette)); ts.filter(s => s.t !== "hl").forEach(s => drawStroke(tctx, s, palette));
   }
+  const lassoClosed = p => p.length >= 8 && Math.hypot(p[0][0] - p[p.length - 1][0], p[0][1] - p[p.length - 1][1]) <= 26;
   function lassoPick(path) {
     let len = 0; for (let i = 1; i < path.length; i++) len += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
+    if (len >= 12 && !lassoClosed(path)) { setSel([], []); say("선택하려면 끝을 시작점(동그라미)까지 이어서 닫아 주세요."); return; }
     if (len < 12) {   // 톡 누르기: 그 자리의 획이나 붙인 조각 하나
       const [x, y] = path[0];
       for (let i = strokes.length - 1; i >= 0; i--) { const s = strokes[i], rr = 10 + strokeW(s) / 2; if (s.pts.some(q => Math.hypot(q[0] - x, q[1] - y) < rr)) return setSel([s], []); }
@@ -1316,8 +1318,10 @@ function setupPad(pane) {
     if (cur.kind === "erase") { list.forEach(ev => eraseAt(pos(ev))); return; }
     if (cur.kind === "lasso") {
       list.forEach(ev => cur.path.push(pos(ev)));
-      clearTop(); const p = cur.path; tctx.save(); tctx.strokeStyle = "#3b82f6"; tctx.lineWidth = 1.8; tctx.setLineDash([5, 5]);
-      tctx.fillStyle = "rgba(59,130,246,.08)"; tctx.beginPath(); tctx.moveTo(p[0][0], p[0][1]); p.forEach(q => tctx.lineTo(q[0], q[1])); tctx.closePath(); tctx.fill(); tctx.stroke(); tctx.restore();
+      // 지나온 선만(채우지 않음) + 시작점 동그라미. 끝이 시작점에 닿으면 초록색
+      clearTop(); const p = cur.path, ok = lassoClosed(p); tctx.save(); tctx.strokeStyle = "#3b82f6"; tctx.lineWidth = 1.8; tctx.setLineDash([5, 5]);
+      tctx.beginPath(); tctx.moveTo(p[0][0], p[0][1]); p.forEach(q => tctx.lineTo(q[0], q[1])); tctx.stroke(); tctx.setLineDash([]);
+      tctx.beginPath(); tctx.arc(p[0][0], p[0][1], ok ? 11 : 7, 0, 7); tctx.fillStyle = ok ? "#22c55e" : "#fff"; tctx.fill(); tctx.lineWidth = 2.5; tctx.strokeStyle = ok ? "#15803d" : "#3b82f6"; tctx.stroke(); tctx.restore();
       return;
     }
     if (cur.kind === "move" || cur.kind === "scale") {
