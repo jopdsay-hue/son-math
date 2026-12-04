@@ -535,14 +535,21 @@ function peekLasso(card, close) {
   const g = cv.getContext("2d");
   const size = () => { const d = window.devicePixelRatio || 1; cv.width = Math.round(card.offsetWidth * d); cv.height = Math.round(card.offsetHeight * d); g.setTransform(d, 0, 0, d, 0, 0); };
   const loc = e => { const r = card.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * card.offsetWidth, (e.clientY - r.top) / r.height * card.offsetHeight]; };
+  // 끄는 동안은 지나온 선만(채우지 않음) + 시작점 표시. 끝점이 시작점에 닿아 닫혀야 선택됨
+  const near = () => { if (!path || path.length < 8) return false; const k = card.offsetWidth / card.getBoundingClientRect().width, a = path[0], b = path[path.length - 1]; return Math.hypot(a[0] - b[0], a[1] - b[1]) <= 26 * k; };
   const paint = (p, done) => {
-    g.clearRect(0, 0, cv.width, cv.height); if (!p || p.length < 2) return;
-    g.save(); g.lineWidth = 2; g.strokeStyle = "#3b82f6"; g.setLineDash([6, 5]); g.fillStyle = done ? "rgba(59,130,246,.16)" : "rgba(59,130,246,.07)";
-    g.beginPath(); g.moveTo(p[0][0], p[0][1]); p.forEach(q => g.lineTo(q[0], q[1])); g.closePath(); g.fill(); g.stroke(); g.restore();
+    g.clearRect(0, 0, cv.width, cv.height); if (!p || !p.length) return;
+    g.save(); g.lineWidth = 2; g.strokeStyle = "#3b82f6"; g.setLineDash([6, 5]);
+    g.beginPath(); g.moveTo(p[0][0], p[0][1]); p.forEach(q => g.lineTo(q[0], q[1]));
+    if (done) { g.closePath(); g.fillStyle = "rgba(59,130,246,.16)"; g.fill(); g.stroke(); g.restore(); return; }
+    g.stroke(); g.setLineDash([]);
+    const ok = near();   // 시작점: 닿으면 초록색으로 커짐
+    g.beginPath(); g.arc(p[0][0], p[0][1], ok ? 11 : 7, 0, 7); g.fillStyle = ok ? "#22c55e" : "#fff"; g.fill(); g.lineWidth = 2.5; g.strokeStyle = ok ? "#15803d" : "#3b82f6"; g.stroke();
+    g.restore();
   };
   const setOn = v => {
     active = v; btn.setAttribute("aria-pressed", v); cv.hidden = !v && !shape; card.classList.toggle("lassoing", v);
-    if (v) { size(); paint(null); shape = null; go.hidden = true; msg.textContent = "복사할 부분을 손가락이나 펜으로 동그랗게 둘러 주세요."; }
+    if (v) { size(); paint(null); shape = null; go.hidden = true; msg.textContent = "복사할 부분을 둘러 그리고, 끝을 시작점까지 이어서 닫아 주세요."; }
     else if (!shape) msg.textContent = "";
   };
   btn.addEventListener("click", () => setOn(!active));
@@ -550,6 +557,7 @@ function peekLasso(card, close) {
   cv.addEventListener("pointermove", e => { if (e.pointerId !== pid) return; const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : []; (evs.length ? evs : [e]).forEach(ev => path.push(loc(ev))); paint(path); });
   const end = e => {
     if (e.pointerId !== pid) return; pid = null;
+    if (!near()) { paint(null); msg.textContent = "선택하려면 끝을 시작점(동그라미)까지 이어서 닫아 주세요."; return; }
     const xs = path.map(p => p[0]), ys = path.map(p => p[1]);
     const bx = Math.max(0, Math.min(...xs)), by = Math.max(0, Math.min(...ys)), bw = Math.min(card.offsetWidth, Math.max(...xs)) - bx, bh = Math.min(card.offsetHeight, Math.max(...ys)) - by;
     if (bw < 16 || bh < 12) { paint(null); return; }
@@ -796,13 +804,13 @@ function solveCard() {
   const card = h("section", { class: "card", id: "solve", "aria-labelledby": "stitle" }, h("div", { class: "label", id: "stitle" }, "답 내기 · 정답을 고르거나 풀이를 제출해요"));
   const seg = h("div", { class: "seg", role: "tablist", "aria-label": "답을 내는 방법" });
   const panes = {};
-  [["answer", "정답 입력"], ["pen", "풀이 쓰기"]].forEach(([m, label], k) => {
+  [["pen", "풀이 쓰기"], ["answer", "정답 입력"]].forEach(([m, label], k) => {
     const b = h("button", { type: "button", role: "tab", id: "tab-" + m, "aria-selected": k === 0 ? "true" : "false", "aria-controls": "pane-" + m }, label);
     b.addEventListener("click", () => { seg.querySelectorAll("button").forEach(x => { const on = x === b; x.setAttribute("aria-selected", on); panes[x.id.slice(4)].hidden = !on; }); if (m === "pen") pad.resize(); });
     seg.append(b);
     panes[m] = h("div", { class: "pane", id: "pane-" + m, role: "tabpanel", "aria-labelledby": "tab-" + m, hidden: k === 0 ? null : "" });
   });
-  card.append(seg, panes.answer, panes.pen, h("div", { id: "solveResult", "aria-live": "polite" }), h("div", { id: "subs" }));
+  card.append(seg, panes.pen, panes.answer, h("div", { id: "solveResult", "aria-live": "polite" }), h("div", { id: "subs" }));
   buildAnswer(panes.answer);
   pad = setupPad(panes.pen);
   setTimeout(renderSubs, 0);
