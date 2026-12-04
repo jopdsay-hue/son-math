@@ -476,3 +476,12 @@ details.set>summary:hover>span:first-child{color:var(--accent)}
 .choices{grid-template-columns:repeat(auto-fill,minmax(min(140px,100%),1fr))}
 .choices.two{grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr))}
 .choices.one{grid-template-columns:1fr}
+/* 미적분 기호 (고2): ∫ 위아래 끝값, lim 아래 x→a, [F(x)] 아래위 값 */
+.mx .int{font-size:1.55em;line-height:1;vertical-align:-.28em;margin-right:1px;font-family:"STIX Two Text","Cambria Math","Times New Roman",serif}
+.mx .lim2{display:inline-flex;flex-direction:column;vertical-align:middle;font-size:.68em;line-height:1.05;margin:0 2px 0 1px;text-align:left}
+.mx .lim2>.u{margin-bottom:.15em}
+.mx .limop{display:inline-flex;flex-direction:column;align-items:center;vertical-align:top;line-height:1.25;margin-right:3px}
+.mx .limop>.ul{font-size:.68em;line-height:1;white-space:nowrap}
+.grade-tabs button{font-size:17px}
+/* 오른쪽 아래 '문제 보기' 버튼이 '네, 이해했어요' 버튼을 가리지 않게: 자동 스크롤 때 아래 여유 */
+.tk,.tk-ask,.block,.actions{scroll-margin-bottom:80px}

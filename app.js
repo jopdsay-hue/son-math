@@ -84,12 +84,25 @@ function mathHTML(s, rm = false) {
         put(`<span class="cases"><span class="brace">{</span><span class="rows">${cells}</span></span>`, "x");
       }
       else if (name === "left" || name === "right") { if (s[i] === ".") i++; }
+      else if (name === "int") put(`<span class="int">∫</span>`, "x");
+      else if (name === "prime") put("′", "x");
+      else if (name === "lim") {
+        let j = i; while (s[j] === " ") j++;
+        if (s[j] === "_") { i = j + 1; put(`<span class="limop"><span class="rm">lim</span><span class="ul">${arg()}</span></span>`, "x"); }
+        else put(`<span class="rm">lim</span>`, "x");
+      }
       else if (SYM[name]) { const v = SYM[name]; put(PAD.has(v) ? ` ${v} ` : (v === "∩" || v === "∪" || v === "∘") ? ` ${v} ` : v, v); }
       else put(esc(name), name);
       continue;
     }
     if (c === "{") { const j = matchBrace(s, i); put(mathHTML(s.slice(i + 1, j), rm), "x"); i = j + 1; continue; }
-    if (c === "^" || c === "_") { i++; const a = arg(); put(c === "^" ? `<sup>${a}</sup>` : `<sub>${a}</sub>`, "x"); continue; }
+    if (c === "^" || c === "_") {
+      i++; const a = arg(); let j = i; while (s[j] === " ") j++;
+      const o = c === "^" ? "_" : "^";
+      if (s[j] === o) { i = j + 1; const b = arg(), up = c === "^" ? a : b, dn = c === "^" ? b : a; put(`<span class="lim2"><span class="u">${up}</span><span class="d">${dn}</span></span>`, "x"); continue; }
+      put(c === "^" ? `<sup>${a}</sup>` : `<sub>${a}</sub>`, "x"); continue;
+    }
+    if (c === "'") { put("′", "x"); i++; continue; }
     if (c === " ") { i++; continue; }
     if (/[a-zA-Z]/.test(c)) { put(rm ? c : `<i>${c}</i>`, c); i++; continue; }
     if (c === "<" || c === ">" || c === "=") { put(` ${esc(c)} `, c); i++; continue; }
@@ -121,7 +134,7 @@ const measure = (ch, size, kind) => {
   const w = mctx.measureText(ch).width; MCACHE.set(key, w); return w;
 };
 // 글자 종류: 영문 = 기울인 수식체, 숫자·기호 = 바른 수식체, 그 밖(한글 등) = 명조
-const MATHCH = /[0-9()[\]+\-−=<>≤≥≠≈×÷·,.:;|!'/%∞°π∈∉⊂⊆⊃∩∪∅→←↔⇒⇐⇔∼~^αβγθ△∠⊥∥±√□]/;
+const MATHCH = /[0-9()[\]+\-−=<>≤≥≠≈×÷·,.:;|!'′/%∞°π∈∉⊂⊆⊃∩∪∅→←↔⇒⇐⇔∼~^αβγθ△∠⊥∥±√□∫]/;
 const kindOf = ch => /[a-zA-Z]/.test(ch) ? "mi" : MATHCH.test(ch) ? "mn" : "kr";
 const REL = new Set(["=", "<", ">", "≤", "≥", "≠", "≈", "→", "⇒", "⇔", "∈", "∉", "⊂", "⊆", "⊃"]);
 function el(tag, attrs = {}, parent) { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
@@ -152,7 +165,7 @@ function parse(str, base = "k") {
       if (str[i + 1] === "(") { const j = matchParen(str, i + 1); body = str.slice(i + 2, j); i = j + 1; }
       else if (/\d/.test(str[i + 1] || "")) { const m = /^\d+/.exec(str.slice(i + 1)); body = m[0]; i += 1 + m[0].length; }  // A_36, 2^10: 숫자는 이어진 만큼 모두
       else { body = str[i + 1] || ""; i += 2; }
-      out.push(...parse(body, color()).map(t => ({ ...t, [flag]: true }))); continue;
+      out.push(...parse(body, color()).map((t, k) => ({ ...t, [flag]: true, gs: k === 0 }))); continue;
     }
     if (c === "√") {
       let body, j = i + 1;
@@ -169,6 +182,7 @@ function parse(str, base = "k") {
       if (inner.length) inner[inner.length - 1].radEnd = (inner[inner.length - 1].radEnd || 0) + 1;
       out.push(...inner); continue;
     }
+    if (c === "l" && str.startsWith("lim", i) && !/[a-zA-Z]/.test(str[i - 1] || "") && !/[a-zA-Z]/.test(str[i + 3] || "")) { for (const ch of "lim") out.push({ ch, color: color(), rm: true }); i += 3; continue; }   // lim 은 바른 글씨
     out.push({ ch: c, color: color() }); i++;
   }
   return out;
@@ -182,8 +196,17 @@ function buildRun(parent, str, seed) {
   const rads = [];   // 열린 루트들: { x, node, top }
   const lift = t => { top = Math.min(top, t); rads.forEach(R => { R.top = Math.min(R.top, t); }); };
   const toks = parse(str);
+  // ∫_0^2, [F(x)]_1^3 처럼 아래첨자 바로 뒤 위첨자(또는 반대)는 같은 자리에 위아래로 쌓음
+  let grp = null, stackEnd = null;
   for (let ti = 0; ti < toks.length; ti++) {
     const t = toks[ti], next = toks[ti + 1], nextSp = !next || next.ch === " " || next.ch === "~";
+    const tk = t.sup ? "sup" : t.sub ? "sub" : null;
+    if (tk && t.gs) {
+      const prev = toks[ti - 1];
+      if (grp && prev && grp.kind !== tk && (prev.sup || prev.sub) && stackEnd === null) { stackEnd = x; x = grp.x0; }
+      else if (stackEnd !== null) { x = Math.max(x, stackEnd); stackEnd = null; }
+      grp = { kind: tk, x0: x };
+    } else if (!tk) { if (stackEnd !== null) { x = Math.max(x, stackEnd); stackEnd = null; } grp = null; }
     if (t.frac) {
       const k = 0.8, barY = 6.6;
       const wrap = s => t.color === "k" ? s : `{${t.color}:${s}}`;
@@ -210,9 +233,10 @@ function buildRun(parent, str, seed) {
       items.push({ type: "path", node: p, sp: 0.55 });
       x += 7.0 * k;
     } else {
-      const small = t.sup || t.sub, ch = t.ch === "-" ? "−" : t.ch, kind = kindOf(ch);
-      const size = (kind === "kr" ? HAND : MATHS) * (small ? 0.68 : 1);
-      const ty = t.sup ? 5.4 : t.sub ? 13.2 : BASE_Y;
+      const small = t.sup || t.sub, ch = t.ch === "-" ? "−" : t.ch, kind = t.rm ? "mn" : kindOf(ch);
+      const big = ch === "∫" && !small;
+      const size = (kind === "kr" ? HAND : MATHS) * (small ? 0.68 : big ? 1.5 : 1);
+      const ty = t.sup ? 5.4 : t.sub ? 13.2 : big ? BASE_Y + 2.4 : BASE_Y;
       // 관계 기호(=, < …)·두 수 사이 +, − 앞뒤에 빈칸이 없으면 조금 띄움 (문제집처럼). 맨 앞·괄호 뒤 − 는 부호라 안 띄움
       const bin = !small && "+−×÷±".includes(ch) && prevCh !== "" && prevCh !== " " && !"([{,=<>≤≥≠→⇒⇔:".includes(prevCh);
       const rel = REL.has(ch) && !small, gap = rel ? 2.6 : bin ? 2.2 : 0;
@@ -238,6 +262,7 @@ function buildRun(parent, str, seed) {
       x += 0.6;
     }
   }
+  if (stackEnd !== null) x = Math.max(x, stackEnd);
   // 닫히지 않은 루트(√ 뒤에 아무것도 없음)는 기호만
   rads.forEach(R => R.node.setAttribute("d", `M${(R.x + 0.2).toFixed(2)} ${(BASE_Y - 3.2).toFixed(2)}L${(R.x + 1.5).toFixed(2)} ${(BASE_Y - 3.8).toFixed(2)}L${(R.x + 3.6).toFixed(2)} ${(BASE_Y + 1.1).toFixed(2)}L${(R.x + 6.4).toFixed(2)} 0.2`));
   return { g, width: x, items, top, bottom };
@@ -386,26 +411,41 @@ function statusOf(k) { return store.get("rec-" + k, null); }
 function statusMark(rec) { if (!rec) return ""; return rec.st === "ok" ? `<span class="st-ok">✓ 맞음</span>` : rec.st === "no" ? `<span class="st-no">✗ 다시</span>` : rec.st === "sub" ? `<span class="st-sub">제출함</span>` : ""; }
 const tile = p => h("a", { class: "tile", href: `#${p.k}`, html: `<span class="n"><span>${p.n}번</span>${statusMark(statusOf(p.k))}</span><span class="t">${esc(p.t)}</span>` });
 // 목록: 학교(묶음) → 회차 → 문제. #set=isan1 이면 그 회차만
+const GRADE_TXT = { 1: "고1 2학기 기말 · 공통수학2 (명제 ~ 유리·무리함수)", 2: "고2 2학기 기말 · 미적분1 (도함수의 활용 ~ 적분)" };
 async function listPage(only) {
-  document.title = "손풀이 수학 · 고1 공통수학2";
+  document.title = "손풀이 수학";
   await loadOnce("data/index.js");
-  const S = window.__I || [];
+  const ALL = window.__I || [];
   app.innerHTML = ""; app.classList.remove("prob");
   if (peekOff) { peekOff(); peekOff = null; }
+  const open = only || store.get("lastSet", null);
+  const grades = [...new Set(ALL.map(s => s.gr || 1))].sort();
+  const fromSet = (ALL.find(s => s.id === open) || {}).gr;
+  let gr = only && fromSet ? fromSet : store.get("grade", fromSet || grades[0]);
+  if (!grades.includes(gr)) gr = grades[0];
+  const S = ALL.filter(s => (s.gr || 1) === gr);
   const all = S.flatMap(s => s.items), done = all.filter(p => (statusOf(p.k) || {}).st === "ok").length;
+  document.title = `손풀이 수학 · 고${gr}`;
   app.append(h("header", {},
-    h("div", { class: "eyebrow" }, "고1 2학기 기말 · 공통수학2 (명제 ~ 유리·무리함수)"),
+    h("div", { class: "eyebrow" }, GRADE_TXT[gr] || `고${gr}`),
     h("div", { class: "top-row" }, h("h1", {}, "손풀이 수학 문제"), h("a", { class: "btn small ghost admin-btn", href: "#admin" }, "관리자")),
     h("p", { class: "lede" }, `${S.length}개 묶음 · ${all.length}문제 · 맞힌 문제 ${done}개. 문제를 고르면 먼저 직접 풀고, 막히면 풀이를 한 단계씩 볼 수 있어요.`)));
-  const open = only || store.get("lastSet", null);
+  // 학년 탭 (고1 | 고2)
+  if (grades.length > 1) {
+    const tabs = h("div", { class: "seg main-tabs grade-tabs", role: "tablist", "aria-label": "학년" });
+    grades.forEach(g => tabs.append(h("button", { type: "button", role: "tab", "aria-selected": g === gr ? "true" : "false",
+      onclick: () => { if (g === gr) return; store.set("grade", g); if (location.hash.startsWith("#set=")) history.replaceState(null, "", "#"); listPage(); window.scrollTo(0, 0); } }, `고${g}`)));
+    app.append(tabs);
+  }
+  store.set("grade", gr);
   for (const g of [...new Set(S.map(s => s.g))]) {
     const sec = h("section", { class: "card unit" }, h("h2", {}, g));
     for (const s of S.filter(s => s.g === g)) {
       const ok = s.items.filter(p => (statusOf(p.k) || {}).st === "ok").length;
       const det = h("details", { class: "set", open: s.id === open || S.length === 1 ? "" : null }, h("summary", { html: `<span>${esc(s.name)}</span><span class="note">${s.items.length}문제 · 맞힘 ${ok}</span>` }));
       det.addEventListener("toggle", () => { if (det.open) store.set("lastSet", s.id); });
-      if (s.id === "book") {
-        for (const u of UNITS) { const ps = s.items.filter(p => p.u === u); if (!ps.length) continue; const tiles = h("div", { class: "tiles" }); ps.forEach(p => tiles.append(tile(p))); det.append(h("div", { class: "label" }, `${u} · ${ps.length}`), tiles); }
+      if (s.bu) {
+        for (const u of [...new Set(s.items.map(p => p.u))]) { const ps = s.items.filter(p => p.u === u); const tiles = h("div", { class: "tiles" }); ps.forEach(p => tiles.append(tile(p))); det.append(h("div", { class: "label" }, `${u} · ${ps.length}`), tiles); }
       } else { const tiles = h("div", { class: "tiles" }); s.items.forEach(p => tiles.append(tile(p))); det.append(tiles); }
       sec.append(det);
     }
@@ -430,7 +470,7 @@ async function problemPage(key) {
     next ? h("a", { class: "btn small", href: `#${next.k}` }, `${next.n}번 →`) : h("span"));
   app.innerHTML = ""; app.classList.add("prob");
   app.append(nav());
-  app.append(h("header", {}, h("div", { class: "eyebrow" }, `${SET.name} · ${P.n}번 · ${P.unit}${P.pt ? ` · ${P.pt}점` : ""}`), h("div", { class: "top-row" }, h("h1", {}, P.title), fontCtl())));
+  app.append(h("header", {}, h("div", { class: "eyebrow" }, `${SET.name} · ${P.n}번 · ${P.unit}${P.sec ? ` · ${P.sec}` : ""}${P.pt ? ` · ${P.pt}점` : ""}`), h("div", { class: "top-row" }, h("h1", {}, P.title), fontCtl())));
   // 화면 배치: 좁으면 한 줄(문제 → 탭), 넓으면 왼쪽 문제 고정 + 오른쪽 탭
   const colQ = h("div", { class: "col-q" }), colS = h("div", { class: "col-s" });
   app.append(h("div", { class: "layout" }, colQ, colS));
@@ -1726,7 +1766,7 @@ function adminPage() {
 function route() {
   skipAll(); current = -1;
   const hs = decodeURIComponent(location.hash.slice(1));
-  const m = /^(p\d+|[a-z]+\d-\d\d)(?:\/(\d+|all))?$/.exec(hs);
+  const m = /^(p\d+|[a-z]+\d-\d{2,3})(?:\/(\d+|all))?$/.exec(hs);
   const s = /^set=([a-z0-9]+)$/.exec(hs);
   window.scrollTo(0, 0);
   if (hs === "admin") { adminPage(); return; }
