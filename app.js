@@ -17,6 +17,20 @@ const store = {
   get(k, d = null) { try { const v = localStorage.getItem("mhw-" + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem("mhw-" + k, JSON.stringify(v)); return true; } catch (e) { return false; } }
 };
+// 글씨 크기 (문제·풀이·개념·변형문제 칸을 함께 키움, 기기에 기억)
+const ZOOMS = [0.9, 1, 1.12, 1.25, 1.4];
+const zoomNow = () => { const z = store.get("zoom", 1); return ZOOMS.includes(z) ? z : 1; };
+const applyZoom = () => document.documentElement.style.setProperty("--zm", zoomNow());
+applyZoom();
+function fontCtl() {
+  const n = h("span", { class: "fs-n", "aria-live": "polite" });
+  const go = d => { const i = Math.max(0, Math.min(ZOOMS.length - 1, ZOOMS.indexOf(zoomNow()) + d)); store.set("zoom", ZOOMS[i]); applyZoom(); upd(); };
+  const minus = h("button", { type: "button", class: "btn small", "aria-label": "글씨 작게", onclick: () => go(-1) }, "가−");
+  const plus = h("button", { type: "button", class: "btn small fs-big", "aria-label": "글씨 크게", onclick: () => go(1) }, "가+");
+  const upd = () => { const z = zoomNow(); n.textContent = Math.round(z * 100) + "%"; minus.disabled = z <= ZOOMS[0]; plus.disabled = z >= ZOOMS[ZOOMS.length - 1]; };
+  upd();
+  return h("div", { class: "fs-ctl", role: "group", "aria-label": "글씨 크기" }, h("span", { class: "fs-l" }, "글씨"), minus, n, plus);
+}
 // 실험판: server.py 로 열었을 때만 '선생님께 질문 남기기'에 claude -p 가 바로 답함 (홈페이지에 올린 정적 사이트에서는 저장만)
 const AI = { on: false, sid: {} };
 const AIREADY = location.protocol.startsWith("http")
@@ -416,7 +430,7 @@ async function problemPage(key) {
     next ? h("a", { class: "btn small", href: `#${next.k}` }, `${next.n}번 →`) : h("span"));
   app.innerHTML = ""; app.classList.add("prob");
   app.append(nav());
-  app.append(h("header", {}, h("div", { class: "eyebrow" }, `${SET.name} · ${P.n}번 · ${P.unit}${P.pt ? ` · ${P.pt}점` : ""}`), h("h1", {}, P.title)));
+  app.append(h("header", {}, h("div", { class: "eyebrow" }, `${SET.name} · ${P.n}번 · ${P.unit}${P.pt ? ` · ${P.pt}점` : ""}`), h("div", { class: "top-row" }, h("h1", {}, P.title), fontCtl())));
   // 화면 배치: 좁으면 한 줄(문제 → 탭), 넓으면 왼쪽 문제 고정 + 오른쪽 탭
   const colQ = h("div", { class: "col-q" }), colS = h("div", { class: "col-s" });
   app.append(h("div", { class: "layout" }, colQ, colS));

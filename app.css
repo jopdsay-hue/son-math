@@ -465,3 +465,14 @@ details.set>summary:hover>span:first-child{color:var(--accent)}
 @media (max-width:640px){ .pager .btn{min-height:40px;padding:8px 14px;font-size:14px} }
 .pad-empty{word-break:keep-all}
 .peek-pop mark.hl.flash{animation:none}
+/* 글씨 크기 버튼 (가− 100% 가+) */
+.fs-ctl{display:flex;align-items:center;gap:4px;flex:none;margin-top:2px}
+.fs-ctl .fs-l{font-size:12px;color:var(--muted);margin-right:2px}
+.fs-ctl .btn{min-width:40px;min-height:36px;padding:4px 8px;font-size:13px;font-weight:700}
+.fs-ctl .btn.fs-big{font-size:16px}
+.fs-ctl .fs-n{font-size:12px;color:var(--muted);min-width:3.2em;text-align:center;font-variant-numeric:tabular-nums}
+.col-q>.card,#pane-steps,#pane-concepts,.var-body,.peek-pop>.card{zoom:var(--zm,1)}
+@media (max-width:420px){ .fs-ctl .fs-l{display:none} }
+.choices{grid-template-columns:repeat(auto-fill,minmax(min(140px,100%),1fr))}
+.choices.two{grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr))}
+.choices.one{grid-template-columns:1fr}
