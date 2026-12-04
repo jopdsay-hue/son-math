@@ -485,3 +485,40 @@ details.set>summary:hover>span:first-child{color:var(--accent)}
 .grade-tabs button{font-size:17px}
 /* 오른쪽 아래 '문제 보기' 버튼이 '네, 이해했어요' 버튼을 가리지 않게: 자동 스크롤 때 아래 여유 */
 .tk,.tk-ask,.block,.actions{scroll-margin-bottom:80px}
+/* ---- 풀이 노트 도구 막대 (태블릿 필기 앱처럼) ---- */
+.pen-tools{display:flex;flex-direction:column;align-items:stretch;gap:8px;position:sticky;top:0;z-index:6;background:var(--paper);padding:8px 0 10px;border-bottom:1px solid var(--line)}
+.pt-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.pt-opts{justify-content:flex-start;gap:10px 14px;min-height:34px}
+.pt-misc{justify-content:flex-start;gap:6px}
+.pt-group{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.tool{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:54px;min-height:46px;padding:4px 6px;font:inherit;font-size:11.5px;font-weight:600;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);cursor:pointer}
+.tool .ico{font-size:18px;line-height:1.1}
+.tool.icon{min-width:44px;font-size:22px;font-weight:700}
+.tool[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.pt-type{font-size:13px;padding:6px 12px}
+.pt-type[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:700}
+.swatch{width:30px;height:30px}
+.swatch.hl{opacity:.75;border-radius:8px}
+.size{width:36px;height:36px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:50%;background:var(--bg);cursor:pointer;padding:0}
+.size .dot{display:block;border-radius:50%;background:var(--ink)}
+.size[aria-pressed="true"]{box-shadow:0 0 0 2px var(--accent);border-color:var(--accent)}
+.pt-hint{margin:0;font-size:13px;color:var(--muted);line-height:1.5;word-break:keep-all}
+.pad-top{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.pad-wrap[data-tool="lasso"] .pad{cursor:default}
+.pad-wrap[data-tool="eraser"] .pad{cursor:cell}
+.pad-objs{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.pad-obj{position:absolute;left:0;top:0;transform-origin:0 0}
+.pad-clip{background:transparent !important;border-color:transparent !important;box-shadow:none !important;zoom:1}
+.sel-menu{position:absolute;left:0;top:0;z-index:4;display:flex;gap:4px;padding:5px;border-radius:10px;background:var(--paper);border:1px solid var(--line);box-shadow:0 6px 18px rgb(0 0 0 / .25);white-space:nowrap}
+.sel-menu .btn.small{min-height:34px;min-width:34px;font-size:13px;padding:5px 9px}
+/* 문제 보기 팝업의 자유선택 */
+.peek-tools{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;background:var(--paper);border-bottom:1px solid var(--line);border-radius:12px 12px 0 0}
+.peek-tools .btn.small{min-height:36px;font-size:13.5px}
+.peek-lasso-btn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.peek-msg{font-size:13px;color:var(--muted);flex:1 1 160px;word-break:keep-all}
+.peek-pop>.card{position:relative}
+.peek-cv{position:absolute;left:0;top:0;width:100%;height:100%;z-index:3;touch-action:none;border-radius:inherit}
+.peek-pop>.card.lassoing{outline:2px dashed var(--accent);outline-offset:-2px;cursor:crosshair}
+@media (max-width:640px){ .tool{min-width:48px;min-height:44px;font-size:11px} .tool.icon{min-width:40px} .pen-tools{gap:6px} }
+.pt-misc{padding-top:8px}
+@media (max-width:640px){ .pen-tools{padding:6px 0 8px} .pt-opts{gap:8px 10px} .pt-opts .swatch{width:27px;height:27px} .size{width:32px;height:32px} .pt-hint{font-size:12.5px} }

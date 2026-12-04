@@ -523,6 +523,52 @@ async function problemPage(key) {
 }
 // 스크롤해서 문제 카드가 화면 위로 사라지면 위쪽에 '문제 보기' 버튼. 누르면 문제가 팝업으로, 버튼은 '닫기'로.
 let peekOff = null;
+// 문제 보기 팝업의 '자유선택': 문제 위를 둘러 그리면 그 부분을 복사 → 직접 풀기의 풀이 노트에 붙여넣기 (PADCLIP)
+function peekLasso(card, close) {
+  const btn = h("button", { type: "button", class: "btn small peek-lasso-btn", "aria-pressed": "false" }, "➰ 자유선택");
+  const msg = h("span", { class: "peek-msg" }, "");
+  const go = h("button", { type: "button", class: "btn small primary", hidden: "" }, "📋 풀이 노트에 붙여넣기");
+  const bar = h("div", { class: "peek-tools" }, btn, msg, go);
+  const cv = h("canvas", { class: "peek-cv", "aria-hidden": "true", hidden: "" });
+  card.append(cv);
+  let active = false, path = null, pid = null, shape = null;
+  const g = cv.getContext("2d");
+  const size = () => { const d = window.devicePixelRatio || 1; cv.width = Math.round(card.offsetWidth * d); cv.height = Math.round(card.offsetHeight * d); g.setTransform(d, 0, 0, d, 0, 0); };
+  const loc = e => { const r = card.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * card.offsetWidth, (e.clientY - r.top) / r.height * card.offsetHeight]; };
+  const paint = (p, done) => {
+    g.clearRect(0, 0, cv.width, cv.height); if (!p || p.length < 2) return;
+    g.save(); g.lineWidth = 2; g.strokeStyle = "#3b82f6"; g.setLineDash([6, 5]); g.fillStyle = done ? "rgba(59,130,246,.16)" : "rgba(59,130,246,.07)";
+    g.beginPath(); g.moveTo(p[0][0], p[0][1]); p.forEach(q => g.lineTo(q[0], q[1])); g.closePath(); g.fill(); g.stroke(); g.restore();
+  };
+  const setOn = v => {
+    active = v; btn.setAttribute("aria-pressed", v); cv.hidden = !v && !shape; card.classList.toggle("lassoing", v);
+    if (v) { size(); paint(null); shape = null; go.hidden = true; msg.textContent = "복사할 부분을 손가락이나 펜으로 동그랗게 둘러 주세요."; }
+    else if (!shape) msg.textContent = "";
+  };
+  btn.addEventListener("click", () => setOn(!active));
+  cv.addEventListener("pointerdown", e => { if (!active || pid !== null) return; e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (err) {} pid = e.pointerId; path = [loc(e)]; });
+  cv.addEventListener("pointermove", e => { if (e.pointerId !== pid) return; const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : []; (evs.length ? evs : [e]).forEach(ev => path.push(loc(ev))); paint(path); });
+  const end = e => {
+    if (e.pointerId !== pid) return; pid = null;
+    const xs = path.map(p => p[0]), ys = path.map(p => p[1]);
+    const bx = Math.max(0, Math.min(...xs)), by = Math.max(0, Math.min(...ys)), bw = Math.min(card.offsetWidth, Math.max(...xs)) - bx, bh = Math.min(card.offsetHeight, Math.max(...ys)) - by;
+    if (bw < 16 || bh < 12) { paint(null); return; }
+    const poly = path.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+    const clone = card.cloneNode(true); clone.querySelectorAll(".peek-cv").forEach(n => n.remove()); clone.querySelectorAll("[id]").forEach(n => n.removeAttribute("id"));
+    const o = { id: "p" + Date.now().toString(36), html: clone.innerHTML, w: card.offsetWidth, poly, bx, by, bw, bh, x: 0, y: 0, s: 1 };
+    PADCLIP = { strokes: [], objs: [o], box: { x: bx, y: by, w: bw, h: bh }, from: "peek" };
+    if (pad) pad.syncPaste();
+    shape = poly; paint(poly, true); active = false; btn.setAttribute("aria-pressed", "false"); card.classList.remove("lassoing");
+    msg.textContent = "복사했어요!"; go.hidden = false;
+  };
+  cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
+  go.addEventListener("click", () => {
+    close(); showTab("solve");
+    const tb = $("#tab-pen"); if (tb && tb.getAttribute("aria-selected") !== "true") tb.click();
+    if (pad) { pad.show(); setTimeout(() => pad.paste(), 60); }
+  });
+  return { bar, off() { pid = null; shape = null; setOn(false); cv.hidden = true; go.hidden = true; msg.textContent = ""; } };
+}
 function setupPeek(card, bodyNodes) {
   if (peekOff) { peekOff(); peekOff = null; }
   const btn = h("button", { type: "button", class: "peek-btn", "aria-expanded": "false", "aria-controls": "peek-pop", hidden: "" }, "문제 보기");
@@ -530,10 +576,12 @@ function setupPeek(card, bodyNodes) {
   const pop = h("div", { class: "peek-pop", id: "peek-pop", role: "dialog", "aria-label": "문제", hidden: "" });
   const inner = h("div", { class: "card" }, h("div", { class: "label" }, `문제 · ${P.n}번`));
   bodyNodes.forEach(n => inner.append(n.cloneNode(true)));
-  pop.append(inner);
+  const lasso = peekLasso(inner, () => set(false));
+  pop.append(lasso.bar, inner);
   let open = false, gone = false;
   const sync = () => { btn.hidden = !(gone || open); };
   const set = v => {
+    if (!v) lasso.off();
     open = v; pop.hidden = back.hidden = !v;
     btn.textContent = v ? "닫기" : "문제 보기"; btn.setAttribute("aria-expanded", v ? "true" : "false");
     btn.classList.toggle("on", v); sync();
@@ -990,76 +1038,319 @@ function tidyStroke(pts) {
   return q.map(p => [+p[0].toFixed(1), +p[1].toFixed(1), (p[2] + avgP) / 2]);   // 굵기도 고르게
 }
 let pad = null;
+// ---------- 풀이 노트 (직접 풀기 > 풀이 쓰기): 태블릿 필기 앱처럼 ----------
+// 도구: 펜(볼펜·만년필·연필) · 형광펜 · 지우개 · 올가미(둘러서 선택 → 옮기기·크기·복사·삭제), 되돌리기·다시 실행, 붙여넣기.
+// 문제 보기 팝업의 '자유선택'으로 오린 문제 조각도 여기 붙여넣음 (PADCLIP).
+let PADCLIP = null;   // 복사한 것 {strokes, objs, box, from} — 다른 문제로 가도 유지(페이지를 새로 열기 전까지)
+const PEN_TYPES = [["ball", "볼펜"], ["fountain", "만년필"], ["pencil", "연필"]];
+const PEN_COLORS = ["k", "r", "b", "g", "o", "p"], HL_COLORS = ["y", "g2", "pk", "b2"];
+const COLOR_FIX = { g: "#1f9d55", o: "#e8821e", p: "#8a4fd8", y: "#ffd60a", g2: "#5ee08a", pk: "#ff7ab8", b2: "#62c3ff" };
+const COLOR_NAME = { k: "검정", r: "빨강", b: "파랑", g: "초록", o: "주황", p: "보라", y: "노랑", g2: "연두", pk: "분홍", b2: "하늘" };
+const PEN_SIZES = [["s", "가늘게", 0.6], ["m", "보통", 1], ["l", "굵게", 1.7]];
+const PEN_W = { ball: p => 1.3 + p * 2.4, fountain: p => 0.8 + p * 3.8, pencil: p => 1 + p * 1.3 };
+let objSeq = 0;
 function setupPad(pane) {
+  const tool = (t, ico, label) => `<button class="tool" type="button" data-tool="${t}" aria-pressed="false"><span class="ico" aria-hidden="true">${ico}</span><span>${label}</span></button>`;
   pane.innerHTML = `<div class="pen-tools">
-      <button class="swatch" type="button" data-color="k" aria-label="검정 펜" aria-pressed="true" style="background:var(--ink)"></button>
-      <button class="swatch" type="button" data-color="r" aria-label="빨강 펜" aria-pressed="false" style="background:var(--red)"></button>
-      <button class="swatch" type="button" data-color="b" aria-label="파랑 펜" aria-pressed="false" style="background:var(--blue)"></button>
-      <button class="btn small" type="button" data-eraser aria-pressed="false">지우개</button>
-      <button class="btn small" type="button" data-undo>되돌리기</button>
-      <button class="btn small" type="button" data-clear>모두 지우기</button>
-      <button class="btn small neat-btn" type="button" data-neat aria-pressed="true" title="쓰다가 잠깐 멈추면 떨린 선을 매끄럽게, 거의 곧은 선은 반듯하게 다듬어요">✨ 글씨 다듬기</button></div>
-    <div class="pad-wrap notebook"><canvas class="pad" aria-label="풀이를 쓰는 칸"></canvas><p class="pad-empty">여기에 펜이나 손가락으로 풀이를 써 주세요</p></div>
-    <div class="ask-row pad-grow"><button class="btn small" type="button" data-grow>⬇ 풀이칸 넓히기</button><p class="note" data-info></p></div>
+      <div class="pt-row">
+        <div class="pt-group" role="group" aria-label="도구">${tool("pen", "✏️", "펜")}${tool("hl", "🖍️", "형광펜")}${tool("eraser", "🧽", "지우개")}${tool("lasso", "➰", "올가미")}</div>
+        <div class="pt-group"><button class="tool icon" type="button" data-undo aria-label="되돌리기" title="되돌리기">↶</button><button class="tool icon" type="button" data-redo aria-label="다시 실행" title="다시 실행">↷</button></div>
+      </div>
+      <div class="pt-row pt-opts" data-opts></div></div>
+      <div class="pt-row pt-misc">
+        <button class="btn small" type="button" data-paste disabled>📋 붙여넣기</button>
+        <button class="btn small" type="button" data-clear>모두 지우기</button>
+        <button class="btn small neat-btn" type="button" data-neat aria-pressed="true" title="쓰다가 잠깐 멈추면 떨린 선을 매끄럽게, 거의 곧은 선은 반듯하게 다듬어요">✨ 글씨 다듬기</button>
+      </div>
+    <div class="pad-wrap notebook"><div class="pad-objs"></div><canvas class="pad" aria-label="풀이를 쓰는 칸"></canvas><canvas class="pad-top" aria-hidden="true"></canvas><div class="sel-menu" hidden></div><p class="pad-empty">여기에 펜이나 손가락으로 풀이를 써 주세요</p></div>
+    <div class="ask-row pad-grow"><button class="btn small" type="button" data-grow>⬇ 풀이칸 넓히기</button><p class="note" data-info aria-live="polite"></p></div>
     <div class="pen-ans"><div class="label">정답 적기</div><div data-ans></div></div>
     <div data-res aria-live="polite"></div>`;
-  const wrap = $(".pad-wrap", pane), cv = $("canvas", wrap), ctx = cv.getContext("2d"), empty = $(".pad-empty", wrap), info = $("[data-info]", pane);
-  const VAR = { k: "--ink", r: "--red", b: "--blue" }, FALLBACK = { k: "#1c2540", r: "#cf3f37", b: "#2860c4" };
-  const strokes = [], undo = [];
-  let cur = null, color = "k", eraser = false, penSeen = false, dpr = 1, palette = { ...FALLBACK };
-  const width = p => 1.3 + p * 2.4;
+  const wrap = $(".pad-wrap", pane), cv = $("canvas.pad", wrap), ctx = cv.getContext("2d"), top = $("canvas.pad-top", wrap), tctx = top.getContext("2d");
+  const objLayer = $(".pad-objs", wrap), menu = $(".sel-menu", wrap), empty = $(".pad-empty", wrap), info = $("[data-info]", pane), opts = $("[data-opts]", pane), pasteBtn = $("[data-paste]", pane);
+  const VAR = { k: "--ink", r: "--red", b: "--blue" }, FALLBACK = { k: "#1c2540", r: "#cf3f37", b: "#2860c4", ...COLOR_FIX };
+  let strokes = [], objs = [];
+  const undo = [], redo = [];
+  let cur = null, penSeen = false, dpr = 1, palette = { ...FALLBACK }, sel = null, infoTimer = 0;
+  const ST = Object.assign({ type: "ball", pc: "k", hc: "y", ps: "m", hs: "m" }, store.get("pen", {}));
+  ST.tool = "pen";
+  const saveST = () => { const { tool, ...rest } = ST; store.set("pen", rest); };
+  const sizeOf = k => (PEN_SIZES.find(s => s[0] === k) || PEN_SIZES[1])[2];
   const readPalette = () => { const cs = getComputedStyle(document.documentElement); for (const k in VAR) palette[k] = cs.getPropertyValue(VAR[k]).trim() || FALLBACK[k]; };
-  const seg = (c, a, b, col) => { c.strokeStyle = col; c.lineWidth = width((a[2] + b[2]) / 2); c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke(); };
-  function drawStroke(c, s, map) { const p = s.pts, col = map[s.c]; c.lineCap = "round"; c.lineJoin = "round"; if (p.length === 1) { c.fillStyle = col; c.beginPath(); c.arc(p[0][0], p[0][1], width(p[0][2]) / 2, 0, 7); c.fill(); return; } for (let i = 1; i < p.length; i++) seg(c, p[i - 1], p[i], col); }
-  const updateInfo = () => { empty.hidden = strokes.length > 0; info.textContent = strokes.length ? `획 ${strokes.length}개` : ""; };
-  function redraw() { readPalette(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); strokes.forEach(s => drawStroke(ctx, s, palette)); updateInfo(); }
-  function resize() { const r = cv.getBoundingClientRect(); if (!r.width) return; dpr = window.devicePixelRatio || 1; cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); redraw(); }
+  const say = t => { info.textContent = t; clearTimeout(infoTimer); infoTimer = setTimeout(updateInfo, 2200); };
+  // ----- 그리기 -----
+  const strokeW = s => { const t = s.t || "ball", w = s.w || 1; if (t === "hl") return 14 * w; const p = s.pts.reduce((a, q) => a + q[2], 0) / s.pts.length; return (PEN_W[t] || PEN_W.ball)(p) * w; };
+  function drawStroke(c, s, map) {
+    const p = s.pts, col = map[s.c] || FALLBACK[s.c] || "#000", t = s.t || "ball", w = s.w || 1;
+    c.save(); c.lineCap = "round"; c.lineJoin = "round"; c.strokeStyle = col; c.fillStyle = col;
+    if (t === "hl" || t === "pencil") {   // 반투명 펜은 한 번에 그려야 겹친 곳이 진해지지 않음
+      c.globalAlpha = t === "hl" ? 0.38 : 0.8; const lw = strokeW(s);
+      if (p.length === 1) { c.beginPath(); c.arc(p[0][0], p[0][1], lw / 2, 0, 7); c.fill(); }
+      else { c.lineWidth = lw; c.beginPath(); c.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length; i++) c.lineTo(p[i][0], p[i][1]); c.stroke(); }
+      c.restore(); return;
+    }
+    const f = PEN_W[t] || PEN_W.ball;
+    if (p.length === 1) { c.beginPath(); c.arc(p[0][0], p[0][1], f(p[0][2]) * w / 2, 0, 7); c.fill(); c.restore(); return; }
+    let prev = 1;
+    for (let i = 1; i < p.length; i++) {
+      const a = p[i - 1], b = p[i]; let lw = f((a[2] + b[2]) / 2) * w;
+      if (t === "fountain") { const d = Math.hypot(b[0] - a[0], b[1] - a[1]), k = Math.max(0.45, Math.min(1.35, 1.35 - d / 14)); prev = prev * 0.6 + k * 0.4; lw *= prev; }   // 빨리 그으면 가늘게
+      c.lineWidth = lw; c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke();
+    }
+    c.restore();
+  }
+  const hidden = () => (cur && cur.hide) || null;
+  function redraw() {
+    readPalette(); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+    const hide = hidden();
+    strokes.forEach(s => { if (s.t === "hl" && !(hide && hide.has(s))) drawStroke(ctx, s, palette); });   // 형광펜은 글씨 밑에
+    strokes.forEach(s => { if (s.t !== "hl" && !(hide && hide.has(s))) drawStroke(ctx, s, palette); });
+    updateInfo();
+  }
+  const clearTop = () => { tctx.setTransform(dpr, 0, 0, dpr, 0, 0); tctx.clearRect(0, 0, top.width, top.height); };
+  function resize() {
+    const r = cv.getBoundingClientRect(); if (!r.width) return; dpr = window.devicePixelRatio || 1;
+    [cv, top].forEach(c => { c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr); });
+    redraw(); drawSel();
+  }
   new ResizeObserver(resize).observe(wrap);
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
+  function updateInfo() { empty.hidden = strokes.length > 0 || objs.length > 0; info.textContent = strokes.length || objs.length ? `획 ${strokes.length}개${objs.length ? ` · 붙인 문제 ${objs.length}개` : ""}` : ""; }
+  // ----- 붙인 문제 조각 (DOM, 글씨 아래 층) -----
+  const elOf = new Map();
+  function renderObjs(list = objs) {
+    const keep = new Set();
+    list.forEach(o => {
+      keep.add(o.id); let el = elOf.get(o.id);
+      if (!el) {
+        el = h("div", { class: "pad-obj", "aria-hidden": "true" }); const inner = h("div", { class: "card pad-clip", html: o.html });
+        inner.style.width = o.w + "px"; el.append(inner); el.style.clipPath = `polygon(${o.poly.map(([x, y]) => `${x}px ${y}px`).join(",")})`;
+        elOf.set(o.id, el); objLayer.append(el);
+      }
+      el.style.transform = `translate(${o.x}px,${o.y}px) scale(${o.s})`;
+    });
+    for (const [id, el] of elOf) if (!keep.has(id)) { el.remove(); elOf.delete(id); }
+  }
+  const objBox = o => ({ x: o.x + o.bx * o.s, y: o.y + o.by * o.s, w: o.bw * o.s, h: o.bh * o.s });
+  // ----- 되돌리기 / 다시 실행: 바꾸기 직전 상태를 통째로 저장 (획·조각은 바꿀 때 새로 만들어서 공유해도 안전) -----
+  const snapState = () => ({ s: strokes.slice(), o: objs.slice() });
+  const commit = () => { undo.push(snapState()); if (undo.length > 100) undo.shift(); redo.length = 0; };
+  const restore = st => { strokes = st.s.slice(); objs = st.o.slice(); clearSel(); renderObjs(); redraw(); };
+  $("[data-undo]", pane).addEventListener("click", () => { const a = undo.pop(); if (!a) return; redo.push(snapState()); restore(a); });
+  $("[data-redo]", pane).addEventListener("click", () => { const a = redo.pop(); if (!a) return; undo.push(snapState()); restore(a); });
+  $("[data-clear]", pane).addEventListener("click", () => { if (!strokes.length && !objs.length) return; commit(); strokes = []; objs = []; clearSel(); renderObjs(); redraw(); say("모두 지웠어요. 되돌리기(↶)로 살릴 수 있어요."); });
+  // ----- 도구 막대 -----
+  const tools = pane.querySelectorAll("[data-tool]");
+  function setTool(t) {
+    if (ST.tool === "lasso" && t !== "lasso") clearSel();
+    ST.tool = t; tools.forEach(b => b.setAttribute("aria-pressed", b.dataset.tool === t));
+    wrap.dataset.tool = t; renderOpts();
+  }
+  tools.forEach(b => b.addEventListener("click", () => setTool(b.dataset.tool)));
+  function renderOpts() {
+    opts.innerHTML = "";
+    const t = ST.tool;
+    if (t === "eraser") { opts.append(h("p", { class: "pt-hint" }, "지우고 싶은 글씨를 문지르면 그 획이 지워져요.")); return; }
+    if (t === "lasso") { opts.append(h("p", { class: "pt-hint" }, "글씨를 동그랗게 둘러 선택해요. 선택한 것은 끌어서 옮기고, 모서리 ● 를 끌면 크기가 바뀌어요.")); return; }
+    const hl = t === "hl", ck = hl ? "hc" : "pc", sk = hl ? "hs" : "ps";
+    if (!hl) {
+      const g = h("div", { class: "pt-group pt-types", role: "group", "aria-label": "펜 종류" });
+      PEN_TYPES.forEach(([k, label]) => g.append(h("button", { type: "button", class: "chip pt-type", "aria-pressed": ST.type === k ? "true" : "false", onclick: () => { ST.type = k; saveST(); renderOpts(); } }, label)));
+      opts.append(g);
+    }
+    const cg = h("div", { class: "pt-group", role: "group", "aria-label": "색" });
+    (hl ? HL_COLORS : PEN_COLORS).forEach(k => {
+      const b = h("button", { type: "button", class: "swatch" + (hl ? " hl" : ""), "aria-label": `${COLOR_NAME[k]}${hl ? " 형광펜" : " 펜"}`, title: COLOR_NAME[k], "aria-pressed": ST[ck] === k ? "true" : "false", onclick: () => { ST[ck] = k; saveST(); renderOpts(); } });
+      b.style.background = VAR[k] ? `var(${VAR[k]})` : COLOR_FIX[k]; cg.append(b);
+    });
+    opts.append(cg);
+    const sg = h("div", { class: "pt-group", role: "group", "aria-label": "굵기" });
+    PEN_SIZES.forEach(([k, label, m]) => {
+      const dot = h("span", { class: "dot" }); const d = hl ? 6 + m * 8 : 2 + m * 6; dot.style.width = dot.style.height = d + "px";
+      sg.append(h("button", { type: "button", class: "size", "aria-label": label, title: label, "aria-pressed": ST[sk] === k ? "true" : "false", onclick: () => { ST[sk] = k; saveST(); renderOpts(); } }, dot));
+    });
+    opts.append(sg);
+  }
+  // ----- 좌표 -----
   const r1 = n => Math.round(n * 10) / 10;
   const pos = e => { const r = cv.getBoundingClientRect(); return [r1(e.clientX - r.left), r1(e.clientY - r.top), e.pointerType === "pen" ? r1(e.pressure || 0.5) : 0.5]; };
-  function eraseAt(pt) { const removed = []; for (let i = strokes.length - 1; i >= 0; i--) if (strokes[i].pts.some(q => Math.hypot(q[0] - pt[0], q[1] - pt[1]) < 12)) { removed.push({ s: strokes[i], i }); strokes.splice(i, 1); } if (removed.length) { cur.removed.push(...removed); redraw(); } }
+  const inPoly = (x, y, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+  // ----- 지우개 -----
+  function eraseAt(pt) {
+    let n = 0;
+    for (let i = strokes.length - 1; i >= 0; i--) { const s = strokes[i], rr = 10 + strokeW(s) / 2; if (s.pts.some(q => Math.hypot(q[0] - pt[0], q[1] - pt[1]) < rr)) { strokes.splice(i, 1); n++; } }
+    if (n) { cur.changed = true; redraw(); }
+  }
+  // ----- 올가미 선택 -----
+  function selBox() {
+    if (!sel) return null;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    sel.s.forEach(s => { const m = strokeW(s) / 2; s.pts.forEach(p => { x0 = Math.min(x0, p[0] - m); y0 = Math.min(y0, p[1] - m); x1 = Math.max(x1, p[0] + m); y1 = Math.max(y1, p[1] + m); }); });
+    sel.o.forEach(o => { const b = objBox(o); x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); });
+    return { x: x0 - 6, y: y0 - 6, w: x1 - x0 + 12, h: y1 - y0 + 12 };
+  }
+  function clearSel() { sel = null; menu.hidden = true; clearTop(); }
+  function setSel(ss, oo) { sel = ss.length || oo.length ? { s: new Set(ss), o: new Set(oo) } : null; drawSel(); }
+  function drawSel(box) {
+    clearTop(); if (!sel) { menu.hidden = true; return; }
+    const b = box || selBox();
+    tctx.save(); tctx.strokeStyle = "#3b82f6"; tctx.lineWidth = 1.5; tctx.setLineDash([6, 4]); tctx.strokeRect(b.x, b.y, b.w, b.h); tctx.setLineDash([]);
+    tctx.fillStyle = "rgba(59,130,246,.07)"; tctx.fillRect(b.x, b.y, b.w, b.h);
+    tctx.fillStyle = "#fff"; tctx.beginPath(); tctx.arc(b.x + b.w, b.y + b.h, 9, 0, 7); tctx.fill(); tctx.lineWidth = 2.5; tctx.stroke();
+    tctx.fillStyle = "#3b82f6"; tctx.beginPath(); tctx.arc(b.x + b.w, b.y + b.h, 4.5, 0, 7); tctx.fill(); tctx.restore();
+    if (box) { menu.hidden = true; return; }   // 끄는 동안은 메뉴 숨김
+    placeMenu(b);
+  }
+  function placeMenu(b) {
+    menu.hidden = false;
+    const W = wrap.clientWidth, mw = menu.offsetWidth, mh = menu.offsetHeight;
+    let x = Math.max(4, Math.min(b.x + b.w / 2 - mw / 2, W - mw - 4)), y = b.y - mh - 10;
+    if (y < 4) y = Math.min(b.y + b.h + 14, wrap.clientHeight - mh - 4);
+    menu.style.transform = `translate(${x}px,${y}px)`;
+  }
+  // 선택한 것 바꾸기: 점 p → a + (p − a)·k + d (획 굵기·조각 크기도 k배)
+  function xform(k, ax, ay, dx, dy) {
+    const fx = x => r1(ax + (x - ax) * k + dx), fy = y => r1(ay + (y - ay) * k + dy);
+    const mapS = s => ({ ...s, pts: s.pts.map(p => [fx(p[0]), fy(p[1]), p[2]]), raw: s.raw && s.raw.map(p => [fx(p[0]), fy(p[1]), p[2]]), w: (s.w || 1) * k });
+    const mapO = o => ({ ...o, x: ax + (o.x - ax) * k + dx, y: ay + (o.y - ay) * k + dy, s: o.s * k });
+    return { mapS, mapO };
+  }
+  function applySel(k, ax, ay, dx, dy) {
+    const { mapS, mapO } = xform(k, ax, ay, dx, dy), ns = [], no = [];
+    strokes = strokes.map(s => { if (!sel.s.has(s)) return s; const n = mapS(s); ns.push(n); return n; });
+    objs = objs.map(o => { if (!sel.o.has(o)) return o; const n = mapO(o); no.push(n); return n; });
+    sel = { s: new Set(ns), o: new Set(no) }; renderObjs(); redraw(); growTo(selBox()); drawSel();
+  }
+  function previewSel(k, ax, ay, dx, dy) {
+    const { mapS, mapO } = xform(k, ax, ay, dx, dy);
+    clearTop(); readPalette();
+    const ts = [...sel.s].map(mapS);
+    ts.filter(s => s.t === "hl").forEach(s => drawStroke(tctx, s, palette)); ts.filter(s => s.t !== "hl").forEach(s => drawStroke(tctx, s, palette));
+    renderObjs(objs.map(o => sel.o.has(o) ? mapO(o) : o));
+    const b = cur.box0; drawSel({ x: ax + (b.x - ax) * k + dx, y: ay + (b.y - ay) * k + dy, w: b.w * k, h: b.h * k });
+    // drawSel 이 지우므로 획을 한 번 더 (상자 위에)
+    ts.filter(s => s.t === "hl").forEach(s => drawStroke(tctx, s, palette)); ts.filter(s => s.t !== "hl").forEach(s => drawStroke(tctx, s, palette));
+  }
+  function lassoPick(path) {
+    let len = 0; for (let i = 1; i < path.length; i++) len += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]);
+    if (len < 12) {   // 톡 누르기: 그 자리의 획이나 붙인 조각 하나
+      const [x, y] = path[0];
+      for (let i = strokes.length - 1; i >= 0; i--) { const s = strokes[i], rr = 10 + strokeW(s) / 2; if (s.pts.some(q => Math.hypot(q[0] - x, q[1] - y) < rr)) return setSel([s], []); }
+      for (let i = objs.length - 1; i >= 0; i--) { const b = objBox(objs[i]); if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return setSel([], [objs[i]]); }
+      return setSel([], []);
+    }
+    const ss = strokes.filter(s => { const inn = s.pts.filter(p => inPoly(p[0], p[1], path)).length; return inn >= Math.max(1, s.pts.length * 0.5); });
+    const oo = objs.filter(o => { const b = objBox(o); return inPoly(b.x + b.w / 2, b.y + b.h / 2, path); });
+    setSel(ss, oo);
+  }
+  // 선택 메뉴
+  const mbtn = (label, fn, aria) => h("button", { type: "button", class: "btn small", "aria-label": aria || label, onclick: e => { e.stopPropagation(); fn(); } }, label);
+  const scaleBy = k => { if (!sel) return; const b = selBox(); commit(); applySel(k, b.x + b.w / 2, b.y + b.h / 2, 0, 0); };
+  function copySel(cut) {
+    if (!sel) return;
+    const b = selBox();
+    PADCLIP = { strokes: [...sel.s].map(s => ({ ...s })), objs: [...sel.o].map(o => ({ ...o })), box: b, from: "pad" };
+    syncPaste();
+    if (cut) { commit(); strokes = strokes.filter(s => !sel.s.has(s)); objs = objs.filter(o => !sel.o.has(o)); clearSel(); renderObjs(); redraw(); say("잘라 냈어요. '📋 붙여넣기'로 붙일 수 있어요."); }
+    else say("복사했어요. '📋 붙여넣기'를 누르면 붙어요.");
+  }
+  menu.append(
+    mbtn("복사", () => copySel(false)), mbtn("잘라내기", () => copySel(true)),
+    mbtn("삭제", () => { commit(); strokes = strokes.filter(s => !sel.s.has(s)); objs = objs.filter(o => !sel.o.has(o)); clearSel(); renderObjs(); redraw(); }),
+    mbtn("−", () => scaleBy(1 / 1.2), "작게"), mbtn("+", () => scaleBy(1.2), "크게"),
+    mbtn("✕", () => clearSel(), "선택 해제"));
+  menu.addEventListener("pointerdown", e => e.stopPropagation());
+  // ----- 붙여넣기 -----
+  function syncPaste() { pasteBtn.disabled = !PADCLIP; pasteBtn.textContent = PADCLIP && PADCLIP.from === "peek" ? "📋 문제 붙여넣기" : "📋 붙여넣기"; }
+  function growTo(b) { if (b && b.y + b.h + 40 > wrap.offsetHeight) { wrap.style.height = Math.min(Math.ceil(b.y + b.h + 60), 6000) + "px"; setTimeout(resize, 280); } }
+  function paste() {
+    if (!PADCLIP) return;
+    const C = PADCLIP, b = C.box, W = wrap.clientWidth, r = wrap.getBoundingClientRect();
+    const visTop = Math.max(0, -r.top + $(".pen-tools", pane).offsetHeight + 4), visBot = Math.min(r.height, innerHeight - r.top);   // 70: 위쪽 도구 막대
+    let k = 1, tx, ty;
+    if (C.from === "peek") { k = Math.min(1, (W - 36) / b.w); tx = Math.max(16, Math.min(60, W - b.w * k - 18)); ty = visTop + 12; }
+    else {
+      tx = Math.max(4, Math.min(b.x + 24, W - b.w - 4));
+      ty = b.y >= visTop && b.y + b.h <= visBot ? b.y + 24 : visTop + 12;
+    }
+    commit();
+    const { mapS, mapO } = xform(k, b.x, b.y, tx - b.x, ty - b.y);
+    const ns = C.strokes.map(mapS), no = C.objs.map(o => ({ ...mapO(o), id: "o" + (++objSeq) }));
+    strokes.push(...ns); objs.push(...no);
+    setTool("lasso"); renderObjs(); redraw(); setSel(ns, no); growTo(selBox());
+    say("붙였어요. 끌어서 옮기고, 모서리 ● 로 크기를 바꿔요.");
+  }
+  pasteBtn.addEventListener("click", paste);
+  syncPaste();
+  // ----- 펜 입력 -----
   cv.addEventListener("pointerdown", e => {
     if (e.pointerType === "pen") penSeen = true;
     if (e.pointerType === "touch" && penSeen) return; // 펜을 쓰는 중이면 손바닥 터치 무시
     if (e.button > 0 || cur) return;
-    e.preventDefault(); cv.setPointerCapture(e.pointerId);
-    const pt = pos(e);
-    if (eraser) { cur = { id: e.pointerId, removed: [] }; eraseAt(pt); return; }
+    e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+    const pt = pos(e), t = ST.tool;
     clearTimeout(neatTimer);
-    cur = { id: e.pointerId, s: { c: color, pts: [pt] } }; strokes.push(cur.s); drawStroke(ctx, cur.s, palette); updateInfo();
+    if (t === "eraser") { commit(); cur = { id: e.pointerId, kind: "erase", changed: false }; eraseAt(pt); return; }
+    if (t === "lasso") {
+      const b = selBox();
+      if (b && Math.hypot(pt[0] - (b.x + b.w), pt[1] - (b.y + b.h)) < 24) { cur = { id: e.pointerId, kind: "scale", p0: pt, box0: b, hide: new Set(sel.s) }; redraw(); previewSel(1, b.x, b.y, 0, 0); return; }
+      if (b && pt[0] >= b.x && pt[0] <= b.x + b.w && pt[1] >= b.y && pt[1] <= b.y + b.h) { cur = { id: e.pointerId, kind: "move", p0: pt, box0: b, hide: new Set(sel.s) }; redraw(); previewSel(1, b.x, b.y, 0, 0); return; }
+      clearSel(); cur = { id: e.pointerId, kind: "lasso", path: [pt] }; return;
+    }
+    const hl = t === "hl";
+    cur = { id: e.pointerId, kind: "draw", s: { c: hl ? ST.hc : ST.pc, t: hl ? "hl" : ST.type, w: sizeOf(hl ? ST.hs : ST.ps), pts: [pt] } };
+    clearTop(); readPalette(); drawStroke(tctx, cur.s, palette); empty.hidden = true;
   });
   cv.addEventListener("pointermove", e => {
     if (!cur || e.pointerId !== cur.id) return;
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
-    for (const ev of (evs.length ? evs : [e])) { const pt = pos(ev); if (!cur.s) { eraseAt(pt); continue; } const last = cur.s.pts[cur.s.pts.length - 1]; if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) < 1) continue; cur.s.pts.push(pt); seg(ctx, last, pt, palette[cur.s.c]); }
+    const list = evs.length ? evs : [e];
+    if (cur.kind === "erase") { list.forEach(ev => eraseAt(pos(ev))); return; }
+    if (cur.kind === "lasso") {
+      list.forEach(ev => cur.path.push(pos(ev)));
+      clearTop(); const p = cur.path; tctx.save(); tctx.strokeStyle = "#3b82f6"; tctx.lineWidth = 1.8; tctx.setLineDash([5, 5]);
+      tctx.fillStyle = "rgba(59,130,246,.08)"; tctx.beginPath(); tctx.moveTo(p[0][0], p[0][1]); p.forEach(q => tctx.lineTo(q[0], q[1])); tctx.closePath(); tctx.fill(); tctx.stroke(); tctx.restore();
+      return;
+    }
+    if (cur.kind === "move" || cur.kind === "scale") {
+      const pt = pos(list[list.length - 1]), b = cur.box0;
+      if (cur.kind === "move") { cur.last = [1, b.x, b.y, pt[0] - cur.p0[0], pt[1] - cur.p0[1]]; }
+      else { const k = Math.max(0.2, Math.min(5, Math.max((pt[0] - b.x) / b.w, (pt[1] - b.y) / b.h))); cur.last = [k, b.x, b.y, 0, 0]; }
+      previewSel(...cur.last); return;
+    }
+    let changed = false;
+    for (const ev of list) { const pt = pos(ev), last = cur.s.pts[cur.s.pts.length - 1]; if (Math.hypot(pt[0] - last[0], pt[1] - last[1]) < 1) continue; cur.s.pts.push(pt); changed = true; }
+    if (changed) { clearTop(); drawStroke(tctx, cur.s, palette); }
   });
   // ✨ 글씨 다듬기 (AI 없이): 쓰다가 0.6초 멈추면 새로 쓴 획들을 다듬음. 끄면 원래 획으로 되돌림
   let neat = store.get("neat", true), neatTimer = 0;
   const neatBtn = $("[data-neat]", pane);
-  const syncNeat = () => { neatBtn.setAttribute("aria-pressed", neat); neatBtn.textContent = neat ? "✨ 글씨 다듬기 켜짐" : "✨ 글씨 다듬기 꺼짐"; };
-  const tidyAll = () => { let ch = false; strokes.forEach(s => { if (!s.raw) { s.raw = s.pts; s.pts = tidyStroke(s.pts); ch = true; } }); if (ch) redraw(); };
+  const syncNeat = () => { neatBtn.setAttribute("aria-pressed", neat); neatBtn.textContent = neat ? "✨ 다듬기 켜짐" : "✨ 다듬기 꺼짐"; };
+  const tidyAll = () => { let ch = false; strokes.forEach(s => { if (!s.raw && !s.moved) { s.raw = s.pts; s.pts = tidyStroke(s.pts); ch = true; } }); if (ch) { redraw(); if (sel) drawSel(); } };
   neatBtn.addEventListener("click", () => {
     neat = !neat; store.set("neat", neat); syncNeat();
-    if (neat) tidyAll(); else { strokes.forEach(s => { if (s.raw) { s.pts = s.raw; delete s.raw; } }); redraw(); }
+    if (neat) tidyAll(); else { strokes.forEach(s => { if (s.raw) { s.pts = s.raw; delete s.raw; } }); redraw(); if (sel) drawSel(); }
   });
   syncNeat();
   const end = e => {
     if (!cur || e.pointerId !== cur.id) return;
-    if (cur.s) undo.push({ add: cur.s }); else if (cur.removed.length) undo.push({ removed: cur.removed });
-    cur = null; updateInfo();
-    clearTimeout(neatTimer); if (neat) neatTimer = setTimeout(() => { if (!cur) tidyAll(); }, 600);
+    const c = cur; cur = null;
+    if (c.kind === "erase") { if (!c.changed) undo.pop(); updateInfo(); return; }
+    if (c.kind === "lasso") { clearTop(); lassoPick(c.path); return; }
+    if (c.kind === "move" || c.kind === "scale") {
+      const L = c.last;
+      if (!L || (L[0] === 1 && Math.hypot(L[3], L[4]) < 2)) { renderObjs(); redraw(); drawSel(); return; }   // 안 움직임
+      commit(); applySel(...L); return;
+    }
+    commit(); strokes.push(c.s); clearTop();
+    if (c.s.t === "hl") redraw(); else { readPalette(); drawStroke(ctx, c.s, palette); updateInfo(); }
+    if (neat) neatTimer = setTimeout(() => { if (!cur) tidyAll(); }, 600);
   };
   cv.addEventListener("pointerup", end); cv.addEventListener("pointercancel", end);
-  const sw = pane.querySelectorAll(".swatch"), er = $("[data-eraser]", pane);
-  const setEraser = on => { eraser = on; er.setAttribute("aria-pressed", on); };
-  sw.forEach(b => b.addEventListener("click", () => { color = b.dataset.color; setEraser(false); sw.forEach(x => x.setAttribute("aria-pressed", x === b)); }));
-  er.addEventListener("click", () => setEraser(!eraser));
-  $("[data-undo]", pane).addEventListener("click", () => { const a = undo.pop(); if (!a) return; if (a.add) { const i = strokes.lastIndexOf(a.add); if (i >= 0) strokes.splice(i, 1); } else a.removed.slice().reverse().forEach(({ s, i }) => strokes.splice(Math.min(i, strokes.length), 0, s)); redraw(); });
-  $("[data-clear]", pane).addEventListener("click", () => { if (!strokes.length) return; undo.push({ removed: strokes.map((s, i) => ({ s, i })).reverse() }); strokes.length = 0; redraw(); });
+  setTool("pen");
   // 풀이가 길면 칸을 아래로 넓힘 (쓴 획은 그대로)
   $("[data-grow]", pane).addEventListener("click", () => {
-    wrap.style.height = Math.min(wrap.offsetHeight + 320, 3000) + "px";
+    wrap.style.height = Math.min(wrap.offsetHeight + 320, 6000) + "px";
     setTimeout(() => { resize(); wrap.scrollIntoView({ behavior: RM ? "auto" : "smooth", block: "end" }); }, 300);   // 넓어진 만큼 그리는 판도 바로 맞춤
   });
   // 틀린 풀이 확인용 사진: 흰 바탕에 획만, 글씨가 있는 곳만 잘라서 2배 크기로
@@ -1071,13 +1362,13 @@ function setupPad(pane) {
     const c = document.createElement("canvas"); c.width = Math.round((x1 - x0) * sc); c.height = Math.round((y1 - y0) * sc);
     const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
     g.setTransform(sc, 0, 0, sc, -x0 * sc, -y0 * sc);
-    strokes.forEach(s => drawStroke(g, s, FALLBACK));
+    strokes.filter(s => s.t === "hl").forEach(s => drawStroke(g, s, FALLBACK)); strokes.filter(s => s.t !== "hl").forEach(s => drawStroke(g, s, FALLBACK));
     return { url: c.toDataURL("image/png") };
   }
   // 풀이 아래 정답 칸 → 틀렸을 때만 '틀린 풀이 확인하기'(실험판 AI)가 나옴
   const chk = checkBox(pane, async () => snapshot(), { gated: true });
   buildAnswer($("[data-ans]", pane), { result: $("[data-res]", pane), compact: true, onResult: ok => chk.open(!ok) });
-  return { resize };
+  return { resize, paste, syncPaste, show() { pane.scrollIntoView({ behavior: "auto", block: "start" }); } };
 }
 // ---------- 틀린 풀이 확인 (실험판: Sonnet 이 손풀이 사진에서 틀린 곳을 찾아 빨갛게 표시) ----------
 function checkBox(pane, getShot, opt = {}) {
