@@ -488,6 +488,9 @@ async function problemPage(key) {
   const ids = [...new Set([...P.steps, ...((P.fast && P.fast.steps) || [])].flatMap(s => s.c || []))].filter(id => C[id]);
   colQ.append(card);
   setupPeek(card, bodyNodes);
+  // 컴퓨터·태블릿(문제가 늘 보이는 화면)에서도 문제 카드에서 바로 자유선택 → 풀이 노트에 붙여넣기
+  const cardLasso = peekLasso(card, () => cardLasso.off());
+  cardLasso.bar.classList.add("card-tools"); colQ.insertBefore(cardLasso.bar, card);
   // 문제 아래 큰 탭 3개: 풀이 보기(기본) | 직접 풀기 | 개념 설명. 탭을 오가도 각 탭 화면은 그대로 남아 있음
   const tabs = h("div", { class: "seg main-tabs", role: "tablist", "aria-label": "문제 공부 방법" });
   const pane = (m, on) => h("div", { class: "tabpane", id: "pane-" + m, role: "tabpanel", "aria-labelledby": "mt-" + m, hidden: on ? null : "" });
@@ -564,7 +567,7 @@ function peekLasso(card, close) {
     const poly = path.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
     const clone = card.cloneNode(true); clone.querySelectorAll(".peek-cv").forEach(n => n.remove()); clone.querySelectorAll("[id]").forEach(n => n.removeAttribute("id"));
     const o = { id: "p" + Date.now().toString(36), html: clone.innerHTML, w: card.offsetWidth, poly, bx, by, bw, bh, x: 0, y: 0, s: 1 };
-    PADCLIP = { strokes: [], objs: [o], box: { x: bx, y: by, w: bw, h: bh }, from: "peek" };
+    PADCLIP = { strokes: [], objs: [o], box: { x: bx, y: by, w: bw, h: bh }, poly, from: "peek" };
     if (pad) pad.syncPaste();
     shape = poly; paint(poly, true); active = false; btn.setAttribute("aria-pressed", "false"); card.classList.remove("lassoing");
     msg.textContent = "복사했어요!"; go.hidden = false;
@@ -1198,15 +1201,20 @@ function setupPad(pane) {
     return { x: x0 - 6, y: y0 - 6, w: x1 - x0 + 12, h: y1 - y0 + 12 };
   }
   function clearSel() { sel = null; menu.hidden = true; clearTop(); }
-  function setSel(ss, oo) { sel = ss.length || oo.length ? { s: new Set(ss), o: new Set(oo) } : null; drawSel(); }
-  function drawSel(box) {
+  // 선택 모양 = 그린 올가미 모양 그대로 (톡 눌러 고르거나 붙여넣은 것은 둘레 사각형)
+  function setSel(ss, oo, poly) { sel = ss.length || oo.length ? { s: new Set(ss), o: new Set(oo), poly: poly || null } : null; drawSel(); }
+  const rectPoly = b => [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]];
+  const shapeOf = () => sel ? (sel.poly || rectPoly(selBox())) : null;
+  const polyBox = p => { const xs = p.map(q => q[0]), ys = p.map(q => q[1]), x = Math.min(...xs), y = Math.min(...ys); return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }; };
+  function drawSel(shape) {
     clearTop(); if (!sel) { menu.hidden = true; return; }
-    const b = box || selBox();
-    tctx.save(); tctx.strokeStyle = "#3b82f6"; tctx.lineWidth = 1.5; tctx.setLineDash([6, 4]); tctx.strokeRect(b.x, b.y, b.w, b.h); tctx.setLineDash([]);
-    tctx.fillStyle = "rgba(59,130,246,.07)"; tctx.fillRect(b.x, b.y, b.w, b.h);
+    const p = shape || shapeOf(), b = polyBox(p);
+    tctx.save(); tctx.strokeStyle = "#3b82f6"; tctx.lineWidth = 1.5; tctx.setLineDash([6, 4]);
+    tctx.beginPath(); tctx.moveTo(p[0][0], p[0][1]); p.forEach(q => tctx.lineTo(q[0], q[1])); tctx.closePath();
+    tctx.fillStyle = "rgba(59,130,246,.08)"; tctx.fill(); tctx.stroke(); tctx.setLineDash([]);
     tctx.fillStyle = "#fff"; tctx.beginPath(); tctx.arc(b.x + b.w, b.y + b.h, 9, 0, 7); tctx.fill(); tctx.lineWidth = 2.5; tctx.stroke();
     tctx.fillStyle = "#3b82f6"; tctx.beginPath(); tctx.arc(b.x + b.w, b.y + b.h, 4.5, 0, 7); tctx.fill(); tctx.restore();
-    if (box) { menu.hidden = true; return; }   // 끄는 동안은 메뉴 숨김
+    if (shape) { menu.hidden = true; return; }   // 끄는 동안은 메뉴 숨김
     placeMenu(b);
   }
   function placeMenu(b) {
@@ -1227,7 +1235,8 @@ function setupPad(pane) {
     const { mapS, mapO } = xform(k, ax, ay, dx, dy), ns = [], no = [];
     strokes = strokes.map(s => { if (!sel.s.has(s)) return s; const n = mapS(s); ns.push(n); return n; });
     objs = objs.map(o => { if (!sel.o.has(o)) return o; const n = mapO(o); no.push(n); return n; });
-    sel = { s: new Set(ns), o: new Set(no) }; renderObjs(); redraw(); growTo(selBox()); drawSel();
+    const poly = sel.poly && sel.poly.map(([x, y]) => [ax + (x - ax) * k + dx, ay + (y - ay) * k + dy]);
+    sel = { s: new Set(ns), o: new Set(no), poly }; renderObjs(); redraw(); growTo(polyBox(shapeOf())); drawSel();
   }
   function previewSel(k, ax, ay, dx, dy) {
     const { mapS, mapO } = xform(k, ax, ay, dx, dy);
@@ -1235,7 +1244,7 @@ function setupPad(pane) {
     const ts = [...sel.s].map(mapS);
     ts.filter(s => s.t === "hl").forEach(s => drawStroke(tctx, s, palette)); ts.filter(s => s.t !== "hl").forEach(s => drawStroke(tctx, s, palette));
     renderObjs(objs.map(o => sel.o.has(o) ? mapO(o) : o));
-    const b = cur.box0; drawSel({ x: ax + (b.x - ax) * k + dx, y: ay + (b.y - ay) * k + dy, w: b.w * k, h: b.h * k });
+    drawSel(cur.poly0.map(([x, y]) => [ax + (x - ax) * k + dx, ay + (y - ay) * k + dy]));
     // drawSel 이 지우므로 획을 한 번 더 (상자 위에)
     ts.filter(s => s.t === "hl").forEach(s => drawStroke(tctx, s, palette)); ts.filter(s => s.t !== "hl").forEach(s => drawStroke(tctx, s, palette));
   }
@@ -1251,15 +1260,15 @@ function setupPad(pane) {
     }
     const ss = strokes.filter(s => { const inn = s.pts.filter(p => inPoly(p[0], p[1], path)).length; return inn >= Math.max(1, s.pts.length * 0.5); });
     const oo = objs.filter(o => { const b = objBox(o); return inPoly(b.x + b.w / 2, b.y + b.h / 2, path); });
-    setSel(ss, oo);
+    setSel(ss, oo, ss.length || oo.length ? path.map(q => [q[0], q[1]]) : null);
   }
   // 선택 메뉴
   const mbtn = (label, fn, aria) => h("button", { type: "button", class: "btn small", "aria-label": aria || label, onclick: e => { e.stopPropagation(); fn(); } }, label);
-  const scaleBy = k => { if (!sel) return; const b = selBox(); commit(); applySel(k, b.x + b.w / 2, b.y + b.h / 2, 0, 0); };
+  const scaleBy = k => { if (!sel) return; const b = polyBox(shapeOf()); commit(); applySel(k, b.x + b.w / 2, b.y + b.h / 2, 0, 0); };
   function copySel(cut) {
     if (!sel) return;
     const b = selBox();
-    PADCLIP = { strokes: [...sel.s].map(s => ({ ...s })), objs: [...sel.o].map(o => ({ ...o })), box: b, from: "pad" };
+    PADCLIP = { strokes: [...sel.s].map(s => ({ ...s })), objs: [...sel.o].map(o => ({ ...o })), box: b, poly: sel.poly, from: "pad" };
     syncPaste();
     if (cut) { commit(); strokes = strokes.filter(s => !sel.s.has(s)); objs = objs.filter(o => !sel.o.has(o)); clearSel(); renderObjs(); redraw(); say("잘라 냈어요. '📋 붙여넣기'로 붙일 수 있어요."); }
     else say("복사했어요. '📋 붙여넣기'를 누르면 붙어요.");
@@ -1287,7 +1296,8 @@ function setupPad(pane) {
     const { mapS, mapO } = xform(k, b.x, b.y, tx - b.x, ty - b.y);
     const ns = C.strokes.map(mapS), no = C.objs.map(o => ({ ...mapO(o), id: "o" + (++objSeq) }));
     strokes.push(...ns); objs.push(...no);
-    setTool("lasso"); renderObjs(); redraw(); setSel(ns, no); growTo(selBox());
+    const np = C.poly && C.poly.map(([x, y]) => [b.x + (x - b.x) * k + tx - b.x, b.y + (y - b.y) * k + ty - b.y]);   // 붙인 것도 원래 둘러 그린 모양으로 선택
+    setTool("lasso"); renderObjs(); redraw(); setSel(ns, no, np); growTo(polyBox(shapeOf()));
     say("붙였어요. 끌어서 옮기고, 모서리 ● 로 크기를 바꿔요.");
   }
   pasteBtn.addEventListener("click", paste);
@@ -1302,9 +1312,9 @@ function setupPad(pane) {
     clearTimeout(neatTimer);
     if (t === "eraser") { commit(); cur = { id: e.pointerId, kind: "erase", changed: false }; eraseAt(pt); return; }
     if (t === "lasso") {
-      const b = selBox();
-      if (b && Math.hypot(pt[0] - (b.x + b.w), pt[1] - (b.y + b.h)) < 24) { cur = { id: e.pointerId, kind: "scale", p0: pt, box0: b, hide: new Set(sel.s) }; redraw(); previewSel(1, b.x, b.y, 0, 0); return; }
-      if (b && pt[0] >= b.x && pt[0] <= b.x + b.w && pt[1] >= b.y && pt[1] <= b.y + b.h) { cur = { id: e.pointerId, kind: "move", p0: pt, box0: b, hide: new Set(sel.s) }; redraw(); previewSel(1, b.x, b.y, 0, 0); return; }
+      const shp = shapeOf(), b = shp && polyBox(shp);
+      if (b && Math.hypot(pt[0] - (b.x + b.w), pt[1] - (b.y + b.h)) < 24) { cur = { id: e.pointerId, kind: "scale", p0: pt, box0: b, poly0: shp, hide: new Set(sel.s) }; redraw(); previewSel(1, b.x, b.y, 0, 0); return; }
+      if (b && inPoly(pt[0], pt[1], shp)) { cur = { id: e.pointerId, kind: "move", p0: pt, box0: b, poly0: shp, hide: new Set(sel.s) }; redraw(); previewSel(1, b.x, b.y, 0, 0); return; }
       clearSel(); cur = { id: e.pointerId, kind: "lasso", path: [pt] }; return;
     }
     const hl = t === "hl";
