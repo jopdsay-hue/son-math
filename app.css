@@ -447,3 +447,21 @@ mark.hl.flash{animation:hlf 1.6s ease-out}
 .time-pop .tp-s{font-size:14px;opacity:.85;margin-bottom:10px}
 @keyframes tpIn{from{transform:scale(.85);opacity:0}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion:reduce){.time-pop{animation:none}}
+
+/* 2026-12-04 UI 점검 */
+.mx.long{white-space:normal}   /* 아주 긴 식은 좁은 화면에서 줄바꿈 허용 */
+/* 목록 회차: 펼치기/접기 화살표 (눌러서 열 수 있다는 표시) */
+details.set>summary{list-style:none}
+details.set>summary::-webkit-details-marker{display:none}
+details.set>summary>span:first-child{display:inline-flex;align-items:center;gap:8px}
+details.set>summary>span:first-child::before{content:"";width:7px;height:7px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .2s;flex:none;margin-right:2px}
+details.set[open]>summary>span:first-child::before{transform:rotate(45deg)}
+details.set>summary:hover>span:first-child{color:var(--accent)}
+/* '문제 보기' 버튼: 위 가운데에 있으면 탭(직접 풀기)을 가려서 오른쪽 아래로 */
+.peek-btn{top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 16px);left:auto;right:max(16px,env(safe-area-inset-right,0px));transform:none;padding:11px 18px;font-size:15px;box-shadow:0 6px 18px rgba(0,0,0,.3)}
+.peek-pop{top:calc(env(safe-area-inset-top,0px) + 12px);max-height:calc(100vh - 90px - env(safe-area-inset-top,0px))}
+.card,.block{scroll-margin-top:16px}
+/* 휴대폰: 위·아래 이동 버튼을 손가락으로 누르기 쉽게 */
+@media (max-width:640px){ .pager .btn{min-height:40px;padding:8px 14px;font-size:14px} }
+.pad-empty{word-break:keep-all}
+.peek-pop mark.hl.flash{animation:none}

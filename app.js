@@ -88,7 +88,7 @@ function mathHTML(s, rm = false) {
 }
 function tex(s) {
   if (!s) return "";
-  return String(s).split("$").map((part, k) => k % 2 ? `<span class="mx">${mathHTML(part)}</span>` : esc(part).replace(/\n/g, "<br>")).join("");
+  return String(s).split("$").map((part, k) => k % 2 ? `<span class="mx${part.replace(/\\[a-zA-Z]+|[{}^_\s]/g, "").length > 24 ? " long" : ""}">${mathHTML(part)}</span>` : esc(part).replace(/\n/g, "<br>")).join("");
 }
 
 /* =========================== 풀이 글씨 (문제집 활자: 한글 명조 + 수식 STIX) =========================== */
@@ -1128,9 +1128,10 @@ function buildToc(list) {
 }
 function updateToc() {
   document.querySelectorAll(".sp").forEach(b => {
-    if (b.dataset.i === "r") { b.classList.toggle("seen", !!state.steps[0].seen); b.classList.toggle("ok", !!(runtime[0] && runtime[0].readDone)); return; }
-    const i = +b.dataset.i, S = state.steps[i];
-    b.classList.toggle("current", i === current); b.setAttribute("aria-current", i === current ? "step" : "false");
+    const reading = current === 0 && tkOn() && !!P.tk.read && !(runtime[0] && runtime[0].readDone);
+    if (b.dataset.i === "r") { b.classList.toggle("seen", !!state.steps[0].seen); b.classList.toggle("ok", !!(runtime[0] && runtime[0].readDone)); b.classList.toggle("current", reading); b.setAttribute("aria-current", reading ? "step" : "false"); return; }
+    const i = +b.dataset.i, S = state.steps[i], cur = i === current && !reading;
+    b.classList.toggle("current", cur); b.setAttribute("aria-current", cur ? "step" : "false");
     b.classList.toggle("ok", !!S.understood); b.classList.toggle("seen", !!S.seen);
   });
 }
@@ -1211,6 +1212,8 @@ async function tkRun(art, i, chunks) {
   $("[data-replay]", art).hidden = true;
   $(".hint-tap", art).textContent = "글씨를 누르면 바로 끝까지 보여요";
   const list = [];
+  const tag0 = $(".step-tag", art).textContent, title0 = $(".step-title", art).textContent;
+  if (i === 0 && P.tk.read && !rt.readDone) { $(".step-tag", art).textContent = "0단계"; $(".step-title", art).textContent = "문제 읽기"; }
   if (i === 0 && P.tk.read) list.push({ sec: "먼저 문제를 같이 읽어요" }, ...P.tk.read.map(c => ({ ...c, read: true })), { sec: `1단계 · ${handText(S.t)}` });
   list.push(...chunks);
   const total = list.filter(c => !c.sec).length;
@@ -1218,7 +1221,7 @@ async function tkRun(art, i, chunks) {
   let n = 0;
   for (const c of list) {
     if (arts[i] !== art) return;   // 다른 문제·풀이로 바뀜
-    if (c.sec) { if (!c.sec.startsWith("먼저")) { rt.readDone = true; updateToc(); } box.append(h("div", { class: "tk-sec", "data-sec": c.sec.startsWith("먼저") ? "read" : "" }, c.sec)); continue; }
+    if (c.sec) { if (!c.sec.startsWith("먼저")) { rt.readDone = true; updateToc(); $(".step-tag", art).textContent = tag0; $(".step-title", art).textContent = title0; } box.append(h("div", { class: "tk-sec", "data-sec": c.sec.startsWith("먼저") ? "read" : "" }, c.sec)); continue; }
     n++;
     const last = n === total;
     await tkChunk(box, c, `tk${P.n}-${i}-${n}-`, i, last ? (i === P.steps.length - 1 ? "네 · 마무리" : "네 · 다음 단계") : "네, 이해했어요");
