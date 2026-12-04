@@ -1236,11 +1236,19 @@ async function tkChunk(box, c, seed, i, yesLabel) {
   await tkWait(400);
   return tkAsk(wrap, c, seed, i, yesLabel);
 }
-function tkAsk(wrap, c, seed, i, yesLabel) {
+// 단계 i 의 j번째 줄이 들어 있는 tk 덩어리 (덩어리 l 들은 S.l 을 순서대로 나눈 것)
+function tkChunkOfLine(i, j) {
+  const T = P.tk && P.tk.steps && P.tk.steps[i]; if (!T) return null;
+  let n = 0;
+  for (const c of T) { n += (c.l || []).length; if (j < n) return (c.q && c.q.length) ? c : null; }
+  return null;
+}
+function tkAsk(wrap, c, seed, i, yesLabel, startPick = false) {
   return new Promise(done => {
     const ask = h("div", { class: "tk-ask" }), asked = new Set();
-    let extra = 0;   // '그래도 모르겠어요' 횟수 (단계의 d1 → d2)
-    const S = P.steps[i], deeps = c.read ? [] : [S.d1, S.d2].filter(Boolean);
+    let extra = 0, nAns = 0;   // extra: '그래도 모르겠어요' 횟수 (단계의 d1 → d2), nAns: 답 번호(그림 id 겹침 방지)
+    // 줄 고르기에서 왔으면 이미 본 d1/d2(잘/또 모르겠어요)는 빼고
+    const S = P.steps[i], deeps = c.read ? [] : [S.d1, S.d2].slice(startPick ? (state.steps[i].dunno || 0) : 0).filter(Boolean);
     const put = () => { wrap.append(ask); near(ask); };
     const yesNo = again => {
       ask.innerHTML = "";
@@ -1253,15 +1261,41 @@ function tkAsk(wrap, c, seed, i, yesLabel) {
       ask.remove();
       wrap.append(bubble(handText(label), true));
       markHL(hl);
-      const items = tkWrite(wrap, lines, g, seed + "a" + asked.size + extra);
+      const items = tkWrite(wrap, lines, g, seed + "a" + (++nAns));
       if (items.length) { near(wrap.lastChild); await play(items); }
       if (s) { await tkWait(200); const b = bubble(s); wrap.append(b); near(b); await tkWait(300); }
+      yesNo(true);
+    };
+    // 이미 답한 질문을 또 고르면 같은 답 대신 다른 설명: 이 덩어리 줄의 쉬운 풀이(lx) → d1/d2 → 필요한 개념 → 개념 설명 탭
+    const alts = [];
+    const ci = c.read ? -1 : ((P.tk.steps || [])[i] || []).indexOf(c);
+    if (ci >= 0 && S.lx) {
+      let from = 0; for (let k = 0; k < ci; k++) from += (P.tk.steps[i][k].l || []).length;
+      const lx = []; for (let j = from; j < from + (c.l || []).length; j++) if (S.lx[String(j)]) lx.push(...S.lx[String(j)]);
+      if (lx.length) alts.push({ l: lx, s: "한 줄씩 더 쉽게 풀어서 다시 써 봤어요." });
+    }
+    const cl = (S.c || []).filter(id => C[id] && C[id].e && C[id].e.length);
+    let altUsed = 0;
+    const nextAlt = () => {
+      if (altUsed < alts.length) return alts[altUsed++];
+      if (extra < deeps.length) { const D = deeps[extra++]; return { l: D.l, g: D.g, s: "이번엔 다른 방법으로 설명해 봤어요." }; }
+      if (altUsed === alts.length && cl.length) { altUsed++; return { l: cl.flatMap(id => C[id].e), s: `바탕이 되는 개념(${cl.map(id => C[id].name).join(", ")})부터 쉽게 다시 봤어요.` }; }
+      return null;
+    };
+    const again = Q => {
+      const A = nextAlt();
+      if (A) return answer(handText(Q.q) + " · 다르게 설명해 주세요", A.l, A.g, A.s, Q.hl);
+      ask.remove(); wrap.append(bubble(handText(Q.q) + " · 다르게 설명해 주세요", true),
+        bubble("이 부분은 '개념 설명' 탭에서 기초부터 차근차근 보면 좋아요. 보고 와서 다시 풀이를 봐요."));
       yesNo(true);
     };
     const pick = () => {
       ask.innerHTML = "";
       const qs = h("div", { class: "tk-qs" });
-      (c.q || []).forEach((Q, k) => qs.append(tkBtn((asked.has(k) ? "✓ " : "") + handText(Q.q), "q" + (asked.has(k) ? " done" : ""), () => { asked.add(k); answer(Q.q, Q.l, Q.g, Q.s, Q.hl); })));
+      (c.q || []).forEach((Q, k) => qs.append(tkBtn((asked.has(k) ? "✓ " : "") + handText(Q.q) + (asked.has(k) ? " · 다르게 설명" : ""), "q" + (asked.has(k) ? " done" : ""), () => {
+        if (asked.has(k)) return again(Q);
+        asked.add(k); answer(Q.q, Q.l, Q.g, Q.s, Q.hl);
+      })));
       // 질문에 없으면: 이 단계를 더 자세히(d1) → 다른 방법(d2) → 개념 설명 탭
       if (extra < deeps.length) {
         const D = deeps[extra];
@@ -1270,7 +1304,7 @@ function tkAsk(wrap, c, seed, i, yesLabel) {
       ask.append(h("span", { class: "tk-q" }, "어떤 게 궁금해요?"), qs);
       put();
     };
-    yesNo(false);
+    if (startPick) pick(); else yesNo(false);
   });
 }
 function renderStep(i, opt = {}, dir = 1, snap = null) {
@@ -1376,11 +1410,23 @@ function buildPicker(art, i, afterDeep) {
 }
 async function explainLine(art, i, j) {
   const S = P.steps[i], st = state.steps[i], rt = runtime[i], line = S.l[j];
+  const again = (st.lineHelp || []).includes(j);   // 이미 한 번 설명한 줄을 또 고름 → 같은 설명 대신 예상 질문
   st.lineHelp = [...new Set([...(st.lineHelp || []), j])];
   const wasBusy = rt.busy; rt.busy = true; renderActions(art, i); updateToc();
+  const lx = S.lx && S.lx[String(j)];
+  const ch = again ? tkChunkOfLine(i, j) : null;
+  if (ch) {
+    const block = addBlock(art, `${j + 1}줄 · 어떤 게 궁금해요?`, "linehelp");
+    block.append(h("p", { class: "asked" }, handText(line)));
+    const wrap = h("div", { class: "tk" }); block.append(wrap);
+    if (ch.s) wrap.append(bubble(ch.s));
+    scrollTo(block);
+    await tkAsk(wrap, ch, `lq${P.n}-${i}-${j}-${Date.now()}`, i, "네, 이해했어요", true);
+    rt.busy = wasBusy; renderActions(art, i);
+    return;
+  }
   const block = addBlock(art, `${j + 1}줄 다시 설명`, "linehelp");
   block.append(h("p", { class: "asked" }, handText(line)));
-  const lx = S.lx && S.lx[String(j)];
   if (lx && lx.length) { scrollTo(block); await play(writeLines(linesBox(block), lx, `lx${P.n}-${i}-${j}-${Date.now()}`)); }
   else if (AI.on) { scrollTo(block); await aiAnswer(block, `${i + 1}단계의 이 줄이 이해가 안 돼요: "${handText(line)}" 이 줄만 더 쉽게 설명해 주세요.`, i + 1); }
   else if (S.x && S.x.length) { scrollTo(block); await play(writeLines(linesBox(block), S.x, `x${P.n}-${i}-${Date.now()}`)); }
