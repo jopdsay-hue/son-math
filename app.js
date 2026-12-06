@@ -1624,7 +1624,9 @@ function tkAsk(wrap, c, seed, i, yesLabel, startPick = false) {
     const put = () => { wrap.append(ask); near(ask); };
     const yesNo = again => {
       ask.innerHTML = "";
-      ask.append(h("span", { class: "tk-q" }, again ? "이제 이해했어요?" : "이해했어요?"),
+      // 단계 마지막 덩어리('네 · 다음 단계/마무리')에는 왼쪽에 '← 이전 단계'(2단계부터, 2026-12-07 사용자 요청)
+      const prev = !c.read && i > 0 && /다음 단계|마무리/.test(yesLabel) ? tkBtn("← 이전 단계", "", () => startAt(i - 1)) : null;
+      ask.append(h("span", { class: "tk-q" }, again ? "이제 이해했어요?" : "이해했어요?"), ...(prev ? [prev] : []),
         tkBtn(yesLabel, "primary", () => { ask.remove(); wrap.append(h("div", { class: "tk-ok" }, "✓ 이해했어요")); done(); }),
         tkBtn(again ? "아직이요" : "아니요", "", pick));
       put();
